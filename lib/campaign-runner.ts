@@ -276,6 +276,11 @@ class CampaignRunner {
         continue;
       }
 
+      if (!lead.email || !lead.email.trim()) {
+        this.addLog(campaignId, "warn", `Lead ${lead.company} has no email address, skipping.`);
+        continue;
+      }
+
       job.currentLeadEmail = lead.email;
       job.currentLeadCompany = lead.company;
       job.updatedAt = new Date().toISOString();

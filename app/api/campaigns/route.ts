@@ -93,6 +93,7 @@ export async function POST(req: NextRequest) {
       }
 
       eligibleLeads = selectedLeads.filter((l) => {
+        if (!l.email || !l.email.trim()) return false;
         if (l.emailValid !== true) return false;
         if (leadsStore.isSuppressed(auth.workspaceId, l.email)) return false;
         if (input.sendConfig.skipAlreadyContacted && l.emailStatus === "sent") return false;
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
       });
     } else {
       eligibleLeads = leads.filter((l) => {
+        if (!l.email || !l.email.trim()) return false;
         if (l.emailValid !== true) return false;
         if (l.aiClass !== "b2b") return false;
         if (leadsStore.isSuppressed(auth.workspaceId, l.email)) return false;
