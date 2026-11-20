@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { TestEmailSchema } from "@/lib/validations";
 import { leadsStore } from "@/lib/leads-store";
-import { buildRfc2822Message, sendGmailMessage } from "@/lib/gmail";
+import { buildMailOptions, sendEmail } from "@/lib/gmail";
 import { resolveAttachment } from "@/lib/attachments";
 import { EmailNotConfiguredError, getSmtpStatus } from "@/lib/smtp";
 
@@ -24,10 +24,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const targetRecipient = input.recipientEmail || settings.senderEmail || smtpStatus.user;
+    if (!targetRecipient || !targetRecipient.includes("@")) {
+      return NextResponse.json(
+        {
+          error:
+            "No recipient defined for test email. Please configure your sender email in Settings or provide an email address.",
+        },
+        { status: 400 }
+      );
+    }
+
     const attachment = input.attachmentId ? resolveAttachment(input.attachmentId) : null;
 
-    const rawMime = await buildRfc2822Message({
-      toEmail: input.recipientEmail,
+    const mailOptions = buildMailOptions({
+      toEmail: targetRecipient,
       toName: "Exporter Reviewer",
       companyName: "Sample Retail Showroom LLC",
       product: "Singing Bowls",
@@ -43,21 +54,21 @@ export async function POST(req: NextRequest) {
       senderAddress: settings.senderAddress,
     });
 
-    const dispatchResult = await sendGmailMessage(rawMime);
+    const dispatchResult = await sendEmail(mailOptions);
 
     if (dispatchResult.simulated) {
       return NextResponse.json({
         success: true,
         simulated: true,
         messageId: dispatchResult.messageId,
-        message: `SIMULATED - no email was sent to ${input.recipientEmail} (EMAIL_DRY_RUN=true).`,
+        message: `SIMULATED - no email was sent to ${targetRecipient} (EMAIL_DRY_RUN=true).`,
       });
     }
 
     return NextResponse.json({
       success: true,
       messageId: dispatchResult.messageId,
-      message: `Test email dispatched to ${input.recipientEmail}.`,
+      message: `Test email dispatched to ${targetRecipient}.`,
     });
   } catch (err: any) {
     if (err instanceof EmailNotConfiguredError || err.name === "EmailNotConfiguredError") {

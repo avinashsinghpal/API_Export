@@ -329,7 +329,7 @@ class CampaignRunner {
         if (job.status !== "running") break;
 
         try {
-          const rawMime = await gmail.buildRfc2822Message({
+          const mailOptions = gmail.buildMailOptions({
             toEmail: lead.email,
             toName: lead.contactName,
             companyName: lead.company,
@@ -346,7 +346,7 @@ class CampaignRunner {
             senderAddress: settings.senderAddress,
           });
 
-          const result = await gmail.sendEmail(rawMime);
+          const result = await gmail.sendEmail(mailOptions);
 
           if (result.simulated) {
             job.simulatedCount++;

@@ -397,7 +397,12 @@ export async function sendEmail(
 ): Promise<{ messageId: string; accepted: string[]; rejected: string[]; simulated?: boolean }> {
   let mailOptions: nodemailer.SendMailOptions;
   if (typeof options === "string") {
-    mailOptions = { raw: options };
+    // When a raw RFC 2822 MIME string is passed, extract envelope To and From so nodemailer SMTP transport has recipients
+    const toMatch = options.match(/^To:\s*(.+)$/im);
+    const to = toMatch ? toMatch[1].trim() : undefined;
+    const fromMatch = options.match(/^From:\s*(.+)$/im);
+    const from = fromMatch ? fromMatch[1].trim() : undefined;
+    mailOptions = { raw: options, to, from };
   } else if ("subjectTemplate" in options) {
     mailOptions = buildMailOptions(options as SendEmailOptions);
   } else {

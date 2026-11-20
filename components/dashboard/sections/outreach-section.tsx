@@ -316,7 +316,12 @@ export function OutreachSection() {
   const handleSendTestEmail = async () => {
     setIsTesting(true);
     try {
-      const recipient = settings?.senderEmail || "test@example.com";
+      const recipient = settings?.senderEmail || gmailStatus?.email || "";
+      if (!recipient) {
+        toast.error("Please configure your Sender Email in Settings before sending a test email.");
+        setIsTesting(false);
+        return;
+      }
       const res = await fetch("/api/campaigns/test-send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

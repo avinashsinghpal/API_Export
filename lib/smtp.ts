@@ -334,6 +334,15 @@ export async function sendSmtpMessage(mailOptions: nodemailer.SendMailOptions): 
 
   // Enforce envelope From using SMTP_USER (Gmail requires this)
   const finalOptions: nodemailer.SendMailOptions = { ...mailOptions };
+
+  // If raw RFC 2822 message is provided without explicit to, extract it from headers
+  if (finalOptions.raw && !finalOptions.to) {
+    const rawStr = String(finalOptions.raw);
+    const toMatch = rawStr.match(/^To:\s*(.+)$/im);
+    if (toMatch) {
+      finalOptions.to = toMatch[1].trim();
+    }
+  }
   if (status.user) {
     const existingFrom = String(mailOptions.from || "");
     const nameMatch = existingFrom.match(/^"?([^"<]+)"?\s*<([^>]+)>/);
