@@ -285,18 +285,20 @@ export async function POST(req: NextRequest) {
       `Discovery run completed. Found ${discoveredLeads.length} leads. Blocked ${duplicatesCount} duplicates.`
     );
 
-    // Persist finalized run to SQLite
-    await prisma.discoveryRun
-      .update({
-        where: { id: runId },
-        data: {
-          status: "COMPLETED",
-          foundCount: discoveredLeads.length,
-          duplicatesCount,
-          finishedAt: new Date(),
-        },
-      })
-      .catch(() => {});
+    // Persist finalized run to SQLite if DB configured
+    if (process.env.DATABASE_URL) {
+      await prisma.discoveryRun
+        .update({
+          where: { id: runId },
+          data: {
+            status: "COMPLETED",
+            foundCount: discoveredLeads.length,
+            duplicatesCount,
+            finishedAt: new Date(),
+          },
+        })
+        .catch(() => {});
+    }
 
     return NextResponse.json({
       run,
