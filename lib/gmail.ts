@@ -1,18 +1,17 @@
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 import nodemailer from "nodemailer";
-import { google } from "googleapis";
-import { decryptSecret } from "./crypto";
 import { logger } from "./logger";
 import { leadsStore } from "./leads-store";
-import { prisma } from "./db";
+import { sendSmtpMessage } from "./smtp";
 
 export interface SendEmailOptions {
   toEmail: string;
   toName?: string;
   companyName: string;
   product: string;
-  country: string;
+  country?: string;
   state?: string;
   subjectTemplate: string;
   bodyTemplate: string;
@@ -33,6 +32,26 @@ export interface SpamRiskEvaluation {
 }
 
 /**
+ * Escapes HTML characters in user-provided or interpolated content to prevent XSS.
+ */
+export function escapeHtml(str?: string): string {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/**
+ * Escapes HTML characters and converts linebreaks to <br>.
+ */
+export function textToHtml(text?: string): string {
+  return escapeHtml(text).replace(/\r?\n/g, "<br>");
+}
+
+/**
  * Calculates spam-risk score based on link count, attachment size,
  * trigger words, missing unsubscribe link, and plain-text alternatives.
  */
@@ -47,9 +66,19 @@ export function calculateSpamRisk(input: {
   const flags: string[] = [];
 
   const spamTriggers = [
-    "100% free", "risk-free", "act now", "urgent", "make money",
-    "wire transfer", "guarantee", "congratulations", "winner",
-    "no obligation", "as seen on", "cheap", "bonus",
+    "100% free",
+    "risk-free",
+    "act now",
+    "urgent",
+    "make money",
+    "wire transfer",
+    "guarantee",
+    "congratulations",
+    "winner",
+    "no obligation",
+    "as seen on",
+    "cheap",
+    "bonus",
   ];
 
   const fullText = `${input.subject} ${input.body}`.toLowerCase();
@@ -72,7 +101,9 @@ export function calculateSpamRisk(input: {
     score += 10;
     if ((input.attachmentSizeMB || 0) > 4) {
       score += 25;
-      flags.push(`Large PDF attachment (${input.attachmentSizeMB}MB) may trigger spam filters; recommend hosted catalog link instead.`);
+      flags.push(
+        `Large PDF attachment (${input.attachmentSizeMB}MB) may trigger spam filters; recommend hosted catalog link instead.`
+      );
     }
   }
 
@@ -103,25 +134,50 @@ export function calculateSpamRisk(input: {
 
 /**
  * Replaces personalization tokens with safe fallbacks and validates unresolved tags.
+ * Falls back to "Hello," when contact_name is missing (never "Purchasing Team").
+ * Does not invent fake company or product text.
  */
 export function mergePersonalizationTokens(
   template: string,
   data: {
-    company_name: string;
+    company_name?: string;
     contact_name?: string;
-    product: string;
-    country: string;
+    product?: string;
+    country?: string;
     state?: string;
-    sender_name: string;
+    sender_name?: string;
   }
 ): { merged: string; unresolved: string[] } {
   let text = template;
-  text = text.replace(/{{company_name}}/g, data.company_name || "Valued Partner");
-  text = text.replace(/{{contact_name}}/g, data.contact_name || "Purchasing Team");
-  text = text.replace(/{{product}}/g, data.product || "Handcrafted Goods");
-  text = text.replace(/{{country}}/g, data.country || "United States");
-  text = text.replace(/{{state}}/g, data.state || "");
-  text = text.replace(/{{sender_name}}/g, data.sender_name || "Trade Representative");
+
+  // Contact name handling
+  if (data.contact_name && data.contact_name.trim().length > 0) {
+    text = text.replace(/{{contact_name}}/g, data.contact_name.trim());
+  } else {
+    // If preceded by Dear/Hi/Hello, collapse to "Hello,"
+    text = text.replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, "Hello,");
+    // Standalone fallback
+    text = text.replace(/{{contact_name}}/g, "Hello,");
+  }
+
+  // Company name
+  if (data.company_name && data.company_name.trim().length > 0) {
+    text = text.replace(/{{company_name}}/g, data.company_name.trim());
+  }
+
+  // Product
+  if (data.product && data.product.trim().length > 0) {
+    text = text.replace(/{{product}}/g, data.product.trim());
+  }
+
+  // Sender Name
+  if (data.sender_name && data.sender_name.trim().length > 0) {
+    text = text.replace(/{{sender_name}}/g, data.sender_name.trim());
+  }
+
+  // Location fields
+  text = text.replace(/{{country}}/g, data.country?.trim() || "");
+  text = text.replace(/{{state}}/g, data.state?.trim() || "");
 
   // Check remaining {{token}} patterns
   const remainingMatches = text.match(/{{([a-zA-Z0-9_-]+)}}/g) || [];
@@ -131,20 +187,72 @@ export function mergePersonalizationTokens(
   };
 }
 
+let inMemoryAppSecret: string | null = null;
+
 /**
- * Generates an encrypted/signed unsubscribe token.
+ * Retrieves the application HMAC secret from APP_SECRET or generates one.
  */
-export function generateUnsubscribeToken(email: string, workspaceId: string): string {
-  return Buffer.from(`${email}:::${workspaceId}:::${Date.now()}`).toString("base64url");
+export function getAppSecret(): string {
+  if (process.env.APP_SECRET && process.env.APP_SECRET.trim().length >= 16) {
+    return process.env.APP_SECRET.trim();
+  }
+  if (inMemoryAppSecret) {
+    return inMemoryAppSecret;
+  }
+  const generated = crypto.randomBytes(32).toString("hex");
+  inMemoryAppSecret = generated;
+  return generated;
 }
 
 /**
- * Builds RFC 2822 compliant MIME message with plain-text, HTML alternative,
- * CAN-SPAM postal address, one-click unsubscribe headers, and optional catalog PDF attachment.
+ * Generates a tamper-proof HMAC-signed unsubscribe token.
  */
-export async function buildRfc2822Message(options: SendEmailOptions): Promise<string> {
-  const unsubToken = generateUnsubscribeToken(options.toEmail, options.workspaceId);
-  const unsubUrl = `${options.unsubscribeBaseUrl || "https://exportleads.io"}/unsubscribe/${unsubToken}`;
+export function generateUnsubscribeToken(email: string, workspaceId: string): string {
+  const secret = getAppSecret();
+  const timestamp = Date.now().toString();
+  const payload = `${email.toLowerCase()}:::${workspaceId}:::${timestamp}`;
+  const hmac = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+  return Buffer.from(`${payload}:::${hmac}`).toString("base64url");
+}
+
+/**
+ * Validates an HMAC-signed unsubscribe token and extracts payload.
+ */
+export function verifyUnsubscribeToken(
+  token: string
+): { valid: boolean; email?: string; workspaceId?: string } {
+  try {
+    const raw = Buffer.from(token, "base64url").toString("utf8");
+    const parts = raw.split(":::");
+    if (parts.length !== 4) {
+      return { valid: false };
+    }
+    const [email, workspaceId, timestamp, signature] = parts;
+    const secret = getAppSecret();
+    const payload = `${email.toLowerCase()}:::${workspaceId}:::${timestamp}`;
+    const expected = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+
+    if (crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+      return { valid: true, email, workspaceId };
+    }
+    return { valid: false };
+  } catch {
+    return { valid: false };
+  }
+}
+
+/**
+ * Builds standard nodemailer SendMailOptions with HTML escaping,
+ * mailto unsubscribe headers, CAN-SPAM compliant postal address,
+ * and optional catalog PDF attachment.
+ */
+export function buildMailOptions(options: SendEmailOptions): nodemailer.SendMailOptions {
+  if (!options.companyName) {
+    throw new Error("Missing required personalization field: companyName");
+  }
+  if (!options.product) {
+    throw new Error("Missing required personalization field: product");
+  }
 
   const { merged: mergedSubject, unresolved: unresolvedSubject } = mergePersonalizationTokens(
     options.subjectTemplate,
@@ -171,30 +279,65 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
   );
 
   if (unresolvedSubject.length > 0 || unresolvedBody.length > 0) {
-    throw new Error(`Email contains unresolved personalization tags: ${[...unresolvedSubject, ...unresolvedBody].join(", ")}`);
+    throw new Error(
+      `Email contains unresolved personalization tags: ${[
+        ...unresolvedSubject,
+        ...unresolvedBody,
+      ].join(", ")}`
+    );
   }
 
-  // Plain-text alternative
-  const plainText = `${mergedBody}\n\n---\n${options.senderName}\n${options.senderAddress}\nTo unsubscribe from future trade inquiries: ${unsubUrl}`;
+  // Setup Unsubscribe headers & links
+  const senderEmail = options.senderEmail || process.env.SMTP_USER || "reply@exportleads.local";
+  const mailtoUnsub = `<mailto:${senderEmail}?subject=unsubscribe>`;
 
-  // HTML alternative
+  const baseUrl = options.unsubscribeBaseUrl || process.env.UNSUBSCRIBE_BASE_URL || "";
+  const hasHttpsUnsub = baseUrl.startsWith("https://");
+
+  let httpsUnsubUrl: string | null = null;
+  const unsubHeaders: Record<string, string> = {
+    "List-Unsubscribe": mailtoUnsub,
+  };
+
+  if (hasHttpsUnsub) {
+    const unsubToken = generateUnsubscribeToken(options.toEmail, options.workspaceId);
+    httpsUnsubUrl = `${baseUrl.replace(/\/+$/, "")}/unsubscribe/${unsubToken}`;
+    unsubHeaders["List-Unsubscribe"] = `<mailto:${senderEmail}?subject=unsubscribe>, <${httpsUnsubUrl}>`;
+    unsubHeaders["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
+  }
+
+  // Plain-text body
+  const unsubPlainNote = hasHttpsUnsub
+    ? `To unsubscribe: ${httpsUnsubUrl} or reply with 'unsubscribe'`
+    : "To stop receiving these emails, reply with 'unsubscribe'";
+
+  const plainText = `${mergedBody}\n\n---\n${options.senderName}\n${options.senderAddress}\n${unsubPlainNote}`;
+
+  // HTML body with strict escaping
+  const escapedBodyHtml = textToHtml(mergedBody);
+  const escapedSenderName = escapeHtml(options.senderName);
+  const escapedSenderAddress = escapeHtml(options.senderAddress);
+
+  const unsubHtmlNote = hasHttpsUnsub
+    ? `You received this commercial inquiry regarding international B2B supply. <a href="${httpsUnsubUrl}" style="color: #10b981; text-decoration: underline;">One-click Unsubscribe</a> or reply with 'unsubscribe'`
+    : "You received this commercial inquiry regarding international B2B supply. To stop receiving these emails, reply with 'unsubscribe'.";
+
   const htmlBody = `<!DOCTYPE html>
 <html>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1a1a1a; line-height: 1.6; font-size: 14px;">
-  <div style="white-space: pre-line; margin-bottom: 24px;">
-    ${mergedBody}
+  <div style="margin-bottom: 24px;">
+    ${escapedBodyHtml}
   </div>
   <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0 16px 0;" />
   <footer style="font-size: 11px; color: #666666;">
-    <p style="margin: 0 0 4px 0;"><strong>${options.senderName}</strong> | Authorized Indian Exporter</p>
-    <p style="margin: 0 0 6px 0;">Postal Address: ${options.senderAddress}</p>
-    <p style="margin: 0;">You received this commercial inquiry regarding international B2B wholesale supply. <a href="${unsubUrl}" style="color: #10b981; text-decoration: underline;">One-click Unsubscribe</a></p>
+    <p style="margin: 0 0 4px 0;"><strong>${escapedSenderName}</strong></p>
+    <p style="margin: 0 0 6px 0;">Postal Address: ${escapedSenderAddress}</p>
+    <p style="margin: 0;">${unsubHtmlNote}</p>
   </footer>
 </body>
 </html>`;
 
-  const mailComposer = nodemailer.createTransport({ streamTransport: true });
-
+  // Attachments
   const attachments: any[] = [];
   let finalBuffer = options.attachmentBuffer;
   let finalFilename = options.attachmentFilename;
@@ -218,7 +361,7 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
     });
   }
 
-  const mailOptions: nodemailer.SendMailOptions = {
+  return {
     from: `"${options.senderName}" <${options.senderEmail}>`,
     to: options.toName ? `"${options.toName}" <${options.toEmail}>` : options.toEmail,
     subject: mergedSubject,
@@ -226,12 +369,18 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
     html: htmlBody,
     attachments,
     headers: {
-      "List-Unsubscribe": `<${unsubUrl}>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      ...unsubHeaders,
       "X-Entity-Ref-ID": `exportleads-${options.workspaceId}-${Date.now()}`,
     },
   };
+}
 
+/**
+ * Builds RFC 2822 compliant MIME message string (useful for offline inspection or legacy tests).
+ */
+export async function buildRfc2822Message(options: SendEmailOptions): Promise<string> {
+  const mailOptions = buildMailOptions(options);
+  const mailComposer = nodemailer.createTransport({ streamTransport: true });
   const info: any = await mailComposer.sendMail(mailOptions);
   const chunks: Buffer[] = [];
   for await (const chunk of info.message) {
@@ -241,86 +390,22 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
 }
 
 /**
- * Returns a configured Google OAuth2 client.
+ * Dispatches an email via SMTP. Accepts raw RFC 2822 string, SendEmailOptions, or nodemailer SendMailOptions.
  */
-export function getGoogleOAuthClient(redirectUri?: string) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const defaultRedirect = `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth/gmail/callback`;
-  return new google.auth.OAuth2(clientId, clientSecret, redirectUri || defaultRedirect);
+export async function sendEmail(
+  options: string | SendEmailOptions | nodemailer.SendMailOptions
+): Promise<{ messageId: string; accepted: string[]; rejected: string[]; simulated?: boolean }> {
+  let mailOptions: nodemailer.SendMailOptions;
+  if (typeof options === "string") {
+    mailOptions = { raw: options };
+  } else if ("subjectTemplate" in options) {
+    mailOptions = buildMailOptions(options as SendEmailOptions);
+  } else {
+    mailOptions = options as nodemailer.SendMailOptions;
+  }
+
+  return sendSmtpMessage(mailOptions);
 }
 
-/**
- * Dispatches an email via Google Gmail API.
- * Uses refresh token OAuth2 client or falls back to simulation mode if GMAIL_SIMULATE=true.
- */
-export async function sendGmailMessage(
-  rawRfc2822Mime: string,
-  oauthTokens?: { refreshToken?: string; accessToken?: string }
-): Promise<{ messageId: string; threadId: string }> {
-  // Check if simulation mode is explicitly requested
-  if (process.env.GMAIL_SIMULATE === "true") {
-    logger.info("Simulating Gmail message dispatch with RFC 2822 payload (GMAIL_SIMULATE=true)");
-    return {
-      messageId: `sim-msg-${Date.now()}`,
-      threadId: `sim-thread-${Date.now()}`,
-    };
-  }
-
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-
-  let refreshToken = oauthTokens?.refreshToken;
-
-  // Resolve refresh token from DB if not passed directly
-  if (!refreshToken && process.env.DATABASE_URL) {
-    try {
-      const setting = await prisma.setting.findUnique({ where: { id: "default" } });
-      if (setting?.gmailRefreshToken) {
-        refreshToken = decryptSecret(setting.gmailRefreshToken);
-      }
-    } catch {}
-  }
-
-  // Also check leadsStore in-memory if DB lookup yielded nothing
-  if (!refreshToken) {
-    const memSettings = leadsStore.getSettings() as any;
-    if (memSettings?.gmailRefreshToken) {
-      refreshToken = decryptSecret(memSettings.gmailRefreshToken);
-    }
-  }
-
-  if (clientId && clientSecret && refreshToken) {
-    try {
-      const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
-      oauth2Client.setCredentials({
-        refresh_token: refreshToken,
-      });
-
-      const gmail = google.gmail({ version: "v1", auth: oauth2Client });
-      const encodedMessage = Buffer.from(rawRfc2822Mime)
-        .toString("base64")
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_")
-        .replace(/=+$/, "");
-
-      const res = await gmail.users.messages.send({
-        userId: "me",
-        requestBody: {
-          raw: encodedMessage,
-        },
-      });
-
-      return {
-        messageId: res.data.id || `msg-${Date.now()}`,
-        threadId: res.data.threadId || `th-${Date.now()}`,
-      };
-    } catch (err: any) {
-      logger.error({ error: err.message }, "Gmail API dispatch failed");
-      throw err;
-    }
-  }
-
-  // Neither credentials nor simulate flag was set
-  throw new Error("Gmail is not connected. Connect your Google account in Settings or Outreach tab.");
-}
+// Backwards compatibility alias for existing tests and callers
+export const sendGmailMessage = sendEmail;

@@ -184,7 +184,7 @@ export function getSmtpStatus(): {
   const secure = process.env.SMTP_SECURE === "true" || port === 465;
   const user = process.env.SMTP_USER || "";
   const pass = process.env.SMTP_PASS || "";
-  const dryRun = process.env.EMAIL_DRY_RUN === "true";
+  const dryRun = process.env.EMAIL_DRY_RUN === "true" || process.env.GMAIL_SIMULATE === "true";
   const configured = Boolean(user && pass && user.trim().length > 3 && pass.trim().length > 3);
 
   const rawLimit = parseInt(process.env.SMTP_DAILY_LIMIT || "100", 10);

@@ -31,7 +31,6 @@
     "canvas-confetti": "^1.9.4",
     "cheerio": "^1.0.0",
     "clsx": "^2.1.1",
-    "googleapis": "^144.0.0",
     "inngest": "^3.31.0",
     "isomorphic-dompurify": "^2.22.0",
     "libphonenumber-js": "^1.11.19",
