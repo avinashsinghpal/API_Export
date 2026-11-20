@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
         if (result.bestPhone && !lead.phone) {
           updates.phone = result.bestPhone;
         }
-        if (result.contactName && (!lead.contactName || lead.contactName === "Purchasing Team")) {
+        if (result.contactName && !lead.contactName) {
           updates.contactName = result.contactName;
           if (result.contactTitle) updates.contactTitle = result.contactTitle;
         }

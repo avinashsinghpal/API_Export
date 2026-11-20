@@ -161,21 +161,88 @@ For trade fair attendees and manual outreach, the **Manual Sourcing Toolkit** (a
 
 ---
 
-## 6. Testing
+## 6. Cold Outreach via Gmail SMTP (App Password)
 
-Run the full Vitest unit test suite (57 passing tests across 15 test files):
+ExportLeads runs automated, CAN-SPAM compliant B2B email campaigns using standard SMTP with your Gmail account and a Google **App Password**.
+No Google Cloud Console setup, OAuth consent verification, or billing is required.
+
+### 6.1 Creating a Gmail App Password
+1. Enable **2-Step Verification** on your Google Account: [https://myaccount.google.com/security](https://myaccount.google.com/security).
+2. Go to **App Passwords**: [https://myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Name your app (e.g., `ExportLeads Outreach`) and generate a 16-character password (e.g. `abcd efgh ijkl mnop`).
+4. Add the credentials to `.env.local`:
+   ```bash
+   SMTP_HOST="smtp.gmail.com"
+   SMTP_PORT="587"
+   SMTP_SECURE="false"
+   SMTP_USER="youremail@gmail.com"
+   SMTP_PASS="abcdefghijklmnop"
+   EMAIL_DRY_RUN="false"
+   SMTP_DAILY_LIMIT="100"
+   SMTP_WARMUP="true"
+   ```
+
+### 6.2 Simulation & Dry-Run Mode
+To test campaigns and preview formatting without sending real emails across the network:
+```bash
+EMAIL_DRY_RUN="true"
+```
+In dry-run mode, emails are simulated, logged truthfully as simulated, and leads are never marked as "sent".
+
+### 6.3 Automated Domain Warm-Up Schedule
+To protect your Gmail reputation and prevent spam folder routing, ExportLeads automatically enforces a graduated sending ceiling based on days elapsed since your first send:
+
+| Stage | Timeline | Daily Dispatch Limit | Notes |
+|---|---|---|---|
+| **Phase 1** | Days 1–3 | **10 emails / day** | Initial inbox warm-up |
+| **Phase 2** | Days 4–7 | **20 emails / day** | Gradual volume increase |
+| **Phase 3** | Days 8–14 | **30 emails / day** | Steady domain reputation building |
+| **Phase 4** | Day 15+ | **Up to 400 / day** | Capped at `min(Settings.dailyCap, SMTP_DAILY_LIMIT, 400)` |
+
+*(To disable warm-up and use full configured limits immediately, set `SMTP_WARMUP="false"` in `.env.local`.)*
+
+### 6.4 Human-Like Throttles & Safeguards
+- **Random Inter-Message Delays:** Random 60–180 second delays between sends emulate manual typing and prevent spam heuristics.
+- **Auto-Stop on High Bounce Rate:** If the bounce rate exceeds 5.0% after at least 3 attempts, the campaign runner automatically pauses and notifies you.
+- **Hard Bounce Suppression:** Any 5xx address rejection (e.g. 550 User Unknown) immediately flags the lead as bounced and adds the address to the suppression list to prevent future contact.
+- **Strict Non-B2B Eligibility:** Campaigns target only verified valid B2B leads (`emailValid === true && aiClass === "b2b"`). Manually selected non-B2B leads require an explicit confirmation override.
+
+### 6.5 CAN-SPAM Compliance & Sender Guard
+Federal CAN-SPAM regulations require valid commercial outreach to include:
+1. Clear sender identification (display name and functional reply email).
+2. A valid physical postal address in the footer.
+3. Functional unsubscribe mechanism (ExportLeads embeds mandatory `mailto:` unsubscribe headers and one-click HTTPS headers when `UNSUBSCRIBE_BASE_URL` is set).
+
+The **Sender Compliance Guard** blocks live dispatch if your sender identity still matches sample/demo values. Update your details in **Settings &rarr; Email Defaults**.
+
+### 6.6 SMTP Error Troubleshooting Guide
+
+| Error Code / Category | Meaning | Actionable Fix |
+|---|---|---|
+| `535 5.7.8` / `AUTH` | Authentication credentials rejected | Verify `SMTP_USER` and ensure `SMTP_PASS` is a valid 16-character App Password (not your normal Google account password). |
+| `550 5.4.5` / `QUOTA` | Daily sending quota exceeded | Gmail consumer accounts permit up to 500 emails/day; Google Workspace permits 2,000. Wait for the 24-hour quota window to reset. |
+| `530 5.7.0` / `TLS` | STARTTLS command required | Ensure `SMTP_PORT="587"` and `SMTP_SECURE="false"`. |
+| `550 5.1.1` / `HARD_BOUNCE` | Recipient mailbox unknown or invalid | Automatically suppressed by ExportLeads. No action needed. |
+| `ECONNRESET` / `TRANSIENT` | Network timeout or temporary socket drop | Automatically retried up to 2 times with exponential backoff. |
+
+---
+
+## 7. Testing
+
+Run the full Vitest automated test suite (119 passing tests across 24 test files):
 ```bash
 npm test
 ```
 The test suite validates:
-- **Geoapify Places & Geocoding:** 30-day geocode caching, spatial rect bounding box construction, 429 exponential backoff, 401/403 actionable auth handling, API key query redaction, and OpenStreetMap feature parsing without Austin/Texas defaults (`tests/geoapify-provider.test.ts`, `tests/geoapify-comprehensive.test.ts`).
-- **Buyer Type Taxonomy:** Category validation against official Geoapify Places OpenAPI fixtures, 11 buyer profile configurations, and request cap limits (`tests/buyer-type-map.test.ts`).
-- **Daily Credit Budgeting:** 2,500 daily credit limit enforcement, request estimation, cached vs uncached request counting (`tests/geoapify-quota.test.ts`).
-- **Provider Registry & Discovery Route:** Multi-provider iteration, failure isolation, 400 response on missing keys, and fair resultCap per-slice allocation (`tests/registry.test.ts`, `tests/discovery-route.test.ts`).
-- **Settings & Security:** Key masking (`••••••••1234`), credential persistence, and provider status reporting (`tests/settings.test.ts`).
-- **Contact Normalization & Deduplication:** E.164 phone normalization, root-domain extraction, state mapping, and Jaro-Winkler company matching (`tests/normalizer.test.ts`, `tests/dedupe.test.ts`).
-- **Email Hygiene & Anti-Spam:** RFC-822 syntax, disposable domains, and DNS MX resolution (`tests/dns.test.ts`, `tests/spam-risk.test.ts`).
-- **Polite Crawler & Gemini AI:** robots.txt compliance, SSRF rejection, and semantic B2B classification (`tests/crawler.test.ts`, `tests/gemini.test.ts`).
+- **SMTP Transport & Error Classification:** Connection pooling, credential redaction, error categorization (AUTH, QUOTA, TLS, TRANSIENT, HARD_BOUNCE), and verification (`tests/smtp-transport.test.ts`).
+- **Email Builder & Compliance:** HTML escaping, `<br>` formatting, `Hello,` fallback for missing contact names, HMAC-signed unsubscribe tokens, and CAN-SPAM footers (`tests/email-builder.test.ts`).
+- **Warm-Up Schedules & Rolling Budget:** Day 1-15+ bracket ceilings, rolling 24-hour count calculation, and SendLog Prisma model integration (`tests/smtp-budget.test.ts`).
+- **Campaign Runner & Asynchronous Controls:** Non-blocking queueing, live progress polling, pause/resume/cancel controls, retry with backoff, and bounce auto-stop (`tests/campaign-runner.test.ts`).
+- **Sender Compliance Guard & Suppression:** Rejection of sample identities, bulk suppression list parsing, and domain-level suppression matching (`tests/sender-guard.test.ts`).
+- **Truthful Reporting & Zero Fake Success:** No simulated success responses, no fake random latencies, unconfigured 400 error guards (`tests/no-fake-success.test.ts`).
+- **Geoapify Places & OpenStreetMap Discovery:** 30-day geocode caching, spatial bounding box filtering, 429 backoff, API key query redaction, and OpenStreetMap feature parsing without Austin/Texas defaults (`tests/geoapify-provider.test.ts`, `tests/geoapify-comprehensive.test.ts`).
+- **Buyer Taxonomy & Deduplication:** Category validation against Geoapify Places OpenAPI fixtures, root-domain extraction, and Jaro-Winkler company matching (`tests/buyer-type-map.test.ts`, `tests/normalizer.test.ts`, `tests/dedupe.test.ts`).
+- **Email Hygiene & AI Classification:** DNS MX resolution, RFC syntax checks, robots.txt crawler compliance, and Gemini AI semantic classification (`tests/dns.test.ts`, `tests/spam-risk.test.ts`, `tests/crawler.test.ts`, `tests/gemini.test.ts`).
 
 ---
 

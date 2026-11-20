@@ -75,27 +75,43 @@ export function calculateSpamRisk(input: {
 
 /**
  * Replaces personalization tokens with safe fallbacks and validates unresolved tags.
+ * Falls back to "Hello," when contact_name is missing (never "Purchasing Team").
  */
 export function mergePersonalizationTokens(
   template: string,
   data: {
-    company_name: string;
+    company_name?: string;
     contact_name?: string;
-    product: string;
-    country: string;
+    product?: string;
+    country?: string;
     state?: string;
-    sender_name: string;
+    sender_name?: string;
   }
 ): { merged: string; unresolved: string[] } {
   let text = template;
-  text = text.replace(/{{company_name}}/g, data.company_name || "Valued Partner");
-  text = text.replace(/{{contact_name}}/g, data.contact_name || "Purchasing Team");
-  text = text.replace(/{{product}}/g, data.product || "Handcrafted Goods");
-  text = text.replace(/{{country}}/g, data.country || "United States");
-  text = text.replace(/{{state}}/g, data.state || "");
-  text = text.replace(/{{sender_name}}/g, data.sender_name || "Trade Representative");
 
-  // Check remaining {{token}} patterns
+  if (data.contact_name && data.contact_name.trim().length > 0) {
+    text = text.replace(/{{contact_name}}/g, data.contact_name.trim());
+  } else {
+    text = text.replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, "Hello,");
+    text = text.replace(/{{contact_name}}/g, "Hello,");
+  }
+
+  if (data.company_name && data.company_name.trim().length > 0) {
+    text = text.replace(/{{company_name}}/g, data.company_name.trim());
+  }
+
+  if (data.product && data.product.trim().length > 0) {
+    text = text.replace(/{{product}}/g, data.product.trim());
+  }
+
+  if (data.sender_name && data.sender_name.trim().length > 0) {
+    text = text.replace(/{{sender_name}}/g, data.sender_name.trim());
+  }
+
+  text = text.replace(/{{country}}/g, data.country?.trim() || "");
+  text = text.replace(/{{state}}/g, data.state?.trim() || "");
+
   const remainingMatches = text.match(/{{([a-zA-Z0-9_-]+)}}/g) || [];
   return {
     merged: text,

@@ -110,7 +110,8 @@ export function OutreachSection() {
     if (!sampleLead) return subject;
     return subject
       .replace(/{{company_name}}/g, sampleLead.company)
-      .replace(/{{contact_name}}/g, sampleLead.contactName || "Purchasing Team")
+      .replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, sampleLead.contactName ? `Dear ${sampleLead.contactName},` : "Hello,")
+      .replace(/{{contact_name}}/g, sampleLead.contactName || "Hello,")
       .replace(/{{product}}/g, "Singing Bowls")
       .replace(/{{country}}/g, sampleLead.country)
       .replace(/{{state}}/g, sampleLead.state || "US");
@@ -120,7 +121,8 @@ export function OutreachSection() {
     if (!sampleLead) return body;
     return body
       .replace(/{{company_name}}/g, sampleLead.company)
-      .replace(/{{contact_name}}/g, sampleLead.contactName || "Purchasing Team")
+      .replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, sampleLead.contactName ? `Dear ${sampleLead.contactName},` : "Hello,")
+      .replace(/{{contact_name}}/g, sampleLead.contactName || "Hello,")
       .replace(/{{product}}/g, "Singing Bowls")
       .replace(/{{country}}/g, sampleLead.country)
       .replace(/{{state}}/g, sampleLead.state || "US");

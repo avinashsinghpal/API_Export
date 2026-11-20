@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       const res = leadsStore.createLead(auth.workspaceId, {
         company,
         website: website ? (website.startsWith("http") ? website : `https://${website}`) : `https://${domain}`,
-        contactName: contactName || "Purchasing Team",
+        contactName: contactName || undefined,
         email: cleanEmail,
         phone: normalizePhone(phone),
         city,
