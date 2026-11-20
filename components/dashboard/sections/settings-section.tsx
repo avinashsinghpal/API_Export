@@ -74,14 +74,38 @@ export function SettingsSection() {
   // Keys visibility
   const [showGeminiKey, setShowGeminiKey] = React.useState(false);
   const [showApolloKey, setShowApolloKey] = React.useState(false);
+  const [showGeoapifyKey, setShowGeoapifyKey] = React.useState(false);
+  const [showGoogleKey, setShowGoogleKey] = React.useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = React.useState("AIzaSy••••••••gemini_flash");
   const [apolloKeyInput, setApolloKeyInput] = React.useState("ap_key_••••••••sec");
+  const [geoapifyKeyInput, setGeoapifyKeyInput] = React.useState("");
+  const [googleKeyInput, setGoogleKeyInput] = React.useState("");
+  const [providerStatuses, setProviderStatuses] = React.useState<any[]>([]);
+  const [geoapifyCredits, setGeoapifyCredits] = React.useState<any>(null);
+
+  React.useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) {
+          if (data.settings?.geoapifyApiKey) setGeoapifyKeyInput(data.settings.geoapifyApiKey);
+          if (data.settings?.googlePlacesApiKey) setGoogleKeyInput(data.settings.googlePlacesApiKey);
+          if (data.providerStatus) setProviderStatuses(data.providerStatus);
+          if (data.geoapifyCreditsToday) setGeoapifyCredits(data.geoapifyCreditsToday);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [clearDialogOpen, setClearDialogOpen] = React.useState(false);
 
   const handleSaveSettings = async () => {
     try {
-      await updateSettingsMutation.mutateAsync(settingsForm);
+      await updateSettingsMutation.mutateAsync({
+        ...settingsForm,
+        geoapifyApiKey: geoapifyKeyInput,
+        googlePlacesApiKey: googleKeyInput,
+      });
       toast.success("Settings Saved!", {
         description: "Exporter profile and delivery safeguards updated in database.",
       });
@@ -228,9 +252,86 @@ export function SettingsSection() {
             <CardHeader className="p-0">
               <CardTitle className="text-sm">External API &amp; LLM Integrations</CardTitle>
               <CardDescription>
-                Configure AES-256 encrypted credentials for Gemini AI, Gmail Workspace, and Apollo
+                Configure AES-256 encrypted credentials for Gemini AI, Gmail Workspace, Geoapify, and Apollo
               </CardDescription>
             </CardHeader>
+
+            {/* Provider Status Panel */}
+            <div className="p-4 rounded-xl bg-secondary/50 border border-border space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-foreground">Discovery Provider Status &amp; Daily Quota</h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Active discovery providers and remaining OpenStreetMap query credits
+                  </p>
+                </div>
+                {geoapifyCredits && (
+                  <Badge variant="outline" className="font-mono text-accent text-xs">
+                    Geoapify: {geoapifyCredits.remaining} / {geoapifyCredits.limit} credits today
+                  </Badge>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {providerStatuses.map((prov) => (
+                  <div
+                    key={prov.id}
+                    className="p-3 rounded-lg bg-card border border-border flex items-center justify-between"
+                  >
+                    <div>
+                      <p className="font-semibold text-foreground flex items-center gap-1.5">
+                        {prov.name}
+                        {prov.free && <span className="text-[10px] text-accent font-normal">(Free)</span>}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">{prov.note}</p>
+                    </div>
+                    <Badge variant={prov.configured ? "success" : "outline"} className="text-[10px]">
+                      {prov.configured ? "Configured" : "Not Configured"}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Geoapify API Key */}
+            <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground text-xs">Geoapify API Key (OpenStreetMap Free Tier)</span>
+                  <Badge variant={geoapifyKeyInput ? "success" : "outline"}>
+                    {geoapifyKeyInput ? "Connected" : "Unset"}
+                  </Badge>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleTestIntegration("Geoapify")}
+                  className="h-6 text-[10px] gap-1"
+                >
+                  <Plug className="w-3 h-3" />
+                  <span>Test Connection</span>
+                </Button>
+              </div>
+              <div className="relative">
+                <Input
+                  type={showGeoapifyKey ? "text" : "password"}
+                  value={geoapifyKeyInput}
+                  onChange={(e) => setGeoapifyKeyInput(e.target.value)}
+                  placeholder="Paste GEOAPIFY_API_KEY from myprojects.geoapify.com"
+                  className="font-mono text-xs pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGeoapifyKey(!showGeoapifyKey)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showGeoapifyKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Provides 3,000 free requests per day for B2B buyer discovery without a credit card.
+              </p>
+            </div>
 
             {/* Gemini API Key */}
             <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-2">

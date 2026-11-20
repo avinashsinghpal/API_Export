@@ -8,6 +8,9 @@ export async function GET(req: NextRequest) {
   try {
     await requireAuth(req);
 
+    const geoapifyKey = process.env.GEOAPIFY_API_KEY;
+    const hasGeoapifyKey = Boolean(geoapifyKey && geoapifyKey.length >= 5 && !geoapifyKey.includes("your-geoapify"));
+
     const placesKey = process.env.GOOGLE_PLACES_API_KEY;
     const hasPlacesKey = Boolean(placesKey && placesKey.length > 10 && !placesKey.includes("your-google"));
 
@@ -16,10 +19,19 @@ export async function GET(req: NextRequest) {
 
     const providers = [
       {
+        id: "geoapify",
+        name: "Geoapify Places (OpenStreetMap)",
+        hasKey: hasGeoapifyKey,
+        maskedKey: hasGeoapifyKey ? `••••••••${geoapifyKey?.slice(-4)}` : "",
+        isActive: hasGeoapifyKey,
+        monthlyBudget: 3000,
+        creditsUsed: 0,
+      },
+      {
         id: "google_places",
         name: "Google Places API (New)",
         hasKey: hasPlacesKey,
-        maskedKey: hasPlacesKey ? `${placesKey?.slice(0, 6)}••••••••${placesKey?.slice(-4)}` : "",
+        maskedKey: hasPlacesKey ? `••••••••${placesKey?.slice(-4)}` : "",
         isActive: hasPlacesKey,
         monthlyBudget: parseInt(process.env.MONTHLY_PLACES_REQUEST_LIMIT || "100", 10),
         creditsUsed: 8,

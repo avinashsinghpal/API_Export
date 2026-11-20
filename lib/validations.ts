@@ -196,6 +196,8 @@ export const WorkspaceSettingsSchema = z.object({
   autoStopOnBounce: z.boolean(),
   bounceThresholdPct: z.number().min(1).max(20),
   emailSignature: z.string().optional(),
+  geoapifyApiKey: z.string().optional(),
+  googlePlacesApiKey: z.string().optional(),
 });
 
 export const ProviderCredentialInputSchema = z.object({

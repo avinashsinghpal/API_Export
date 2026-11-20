@@ -117,5 +117,6 @@ model Setting {
   monthlyPlacesLimit Int      @default(100)
   googlePlacesApiKey String?
   geminiApiKey       String?
+  geoapifyApiKey     String?
   updatedAt          DateTime @updatedAt
 }
