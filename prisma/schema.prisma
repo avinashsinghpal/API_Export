@@ -141,3 +141,20 @@ model Campaign {
 
   @@index([workspaceId])
 }
+
+model SendLog {
+  id           String   @id @default(cuid())
+  workspaceId  String   @default("default-workspace")
+  campaignId   String?
+  leadId       String?
+  toEmail      String
+  status       String   // "sent" | "failed" | "bounced" | "simulated"
+  errorCode    String?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([campaignId])
+  @@index([toEmail])
+}
+
