@@ -42,30 +42,57 @@ export function SettingsSection() {
   const { data: initialSettings } = useSettingsQuery();
   const { data: providers = [] } = useIntegrationsQuery();
   const { data: gmailStatus, refetch: refetchGmailStatus } = useGmailStatusQuery();
-  const disconnectGmailMutation = useDisconnectGmailMutation();
   const updateSettingsMutation = useUpdateSettingsMutation();
+  const [isVerifyingSmtp, setIsVerifyingSmtp] = React.useState(false);
+  const [isSendingTestSmtp, setIsSendingTestSmtp] = React.useState(false);
 
-  React.useEffect(() => {
-    const handleMsg = (e: MessageEvent) => {
-      if (e.data?.type === "GMAIL_OAUTH_SUCCESS") {
-        refetchGmailStatus();
-        toast.success(`Gmail account connected: ${e.data.email || "Authorized"}`);
+  const handleVerifySmtp = async () => {
+    setIsVerifyingSmtp(true);
+    try {
+      const res = await fetch("/api/integrations/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "smtp" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(`SMTP Check Failed: ${data.error || data.message || "Unknown error"}`);
+        return;
       }
-    };
-    window.addEventListener("message", handleMsg);
-    return () => window.removeEventListener("message", handleMsg);
-  }, [refetchGmailStatus]);
-
-  const handleConnectGmail = () => {
-    window.open("/api/auth/gmail", "gmail-oauth", "width=520,height=640");
+      toast.success(`SMTP Verified! (${data.latencyMs}ms)`, {
+        description: data.message,
+      });
+      refetchGmailStatus();
+    } catch (err: any) {
+      toast.error(`Failed to verify SMTP: ${err.message}`);
+    } finally {
+      setIsVerifyingSmtp(false);
+    }
   };
 
-  const handleDisconnectGmail = async () => {
+  const handleSendTestSmtp = async () => {
+    setIsSendingTestSmtp(true);
     try {
-      await disconnectGmailMutation.mutateAsync();
-      toast.success("Gmail account disconnected.");
+      const recipient = settingsForm.senderEmail || "test@example.com";
+      const res = await fetch("/api/campaigns/test-send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipientEmail: recipient,
+          subject: "ExportLeads SMTP Verification Test",
+          bodyTemplate: "Your Gmail SMTP App Password connection is operational and ready for outreach campaigns.",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(`Test Send Failed: ${data.error}`);
+        return;
+      }
+      toast.success(data.message || `Dispatched test email to ${recipient}`);
     } catch (err: any) {
-      toast.error(err.message || "Failed to disconnect Gmail");
+      toast.error(`Test send error: ${err.message}`);
+    } finally {
+      setIsSendingTestSmtp(false);
     }
   };
 
@@ -449,41 +476,66 @@ export function SettingsSection() {
               </p>
             </div>
 
-            {/* Gmail OAuth */}
-            <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-2">
+            {/* Email (SMTP Transport) */}
+            <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-foreground text-xs">Gmail Workspace OAuth 2.0</span>
-                  <Badge variant={gmailStatus?.connected ? "success" : "outline"}>
-                    {gmailStatus?.connected ? "Connected" : "Not Connected"}
+                  <span className="font-semibold text-foreground text-xs">Email Transport (Gmail SMTP)</span>
+                  <Badge variant={gmailStatus?.configured ? "success" : "outline"}>
+                    {gmailStatus?.configured ? "Configured" : "Not Configured"}
                   </Badge>
+                  {gmailStatus?.isWarmup && (
+                    <Badge variant="accent">
+                      Warm-Up {gmailStatus.warmupDay ? `Day ${gmailStatus.warmupDay}` : "Active"}
+                    </Badge>
+                  )}
                 </div>
-                {gmailStatus?.connected ? (
+
+                <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleDisconnectGmail}
-                    className="h-6 text-[10px] gap-1 text-destructive hover:text-destructive"
-                  >
-                    <span>Disconnect</span>
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleConnectGmail}
+                    disabled={isVerifyingSmtp}
+                    onClick={handleVerifySmtp}
                     className="h-6 text-[10px] gap-1"
                   >
                     <Plug className="w-3 h-3" />
-                    <span>Connect Gmail</span>
+                    <span>{isVerifyingSmtp ? "Verifying..." : "Verify Connection"}</span>
                   </Button>
-                )}
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSendingTestSmtp}
+                    onClick={handleSendTestSmtp}
+                    className="h-6 text-[10px] gap-1"
+                  >
+                    <span>{isSendingTestSmtp ? "Sending..." : "Test Send"}</span>
+                  </Button>
+                </div>
               </div>
-              <span className="font-mono text-xs text-accent">
-                {gmailStatus?.email || (gmailStatus?.connected ? "Authorized Account" : "Unconnected")}
-              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono text-muted-foreground bg-background/60 p-2.5 rounded-lg border border-border">
+                <div>
+                  <span className="text-foreground font-semibold">Host / Port: </span>
+                  smtp.gmail.com:587 (TLS)
+                </div>
+                <div>
+                  <span className="text-foreground font-semibold">Mode: </span>
+                  Gmail App Password (No OAuth required)
+                </div>
+                <div>
+                  <span className="text-foreground font-semibold">Sent Today: </span>
+                  {gmailStatus?.sentToday ?? 0} / {gmailStatus?.dailyCap ?? 100} daily cap
+                </div>
+                <div>
+                  <span className="text-foreground font-semibold">Remaining Today: </span>
+                  {gmailStatus?.remainingToday ?? 100} emails allowed
+                </div>
+              </div>
+
               <p className="text-[11px] text-muted-foreground">
-                Authorized with Gmail API scopes (gmail.send, userinfo.email). Stored tokens encrypted with AES-256-GCM.
+                Authenticates directly via pooled SMTP using <code>SMTP_USER</code> and a 16-character Google App Password in <code>SMTP_PASS</code>. Generate one at <span className="text-accent underline">myaccount.google.com/apppasswords</span>.
               </p>
             </div>
 
