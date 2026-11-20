@@ -68,7 +68,7 @@ describe("Task 3: Campaign Dispatch, Daily Budget & State Tracking", () => {
     const data = await res.json();
     expect(data.success).toBe(true);
     expect(data.campaign).toBeDefined();
-    expect(data.sentCount).toBeGreaterThanOrEqual(1);
+    expect(data.plannedCount).toBeGreaterThanOrEqual(1);
 
     const createdId = data.campaign.id;
     // Check GET campaign by id

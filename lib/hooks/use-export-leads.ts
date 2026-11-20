@@ -250,15 +250,25 @@ export function useCampaignSummaryQuery() {
 
 export function useGmailStatusQuery() {
   return useQuery({
-    queryKey: ["gmail-status"],
+    queryKey: ["smtp-status"],
     queryFn: async () => {
-      const res = await fetch("/api/auth/gmail/status");
-      if (!res.ok) throw new Error("Failed to fetch Gmail status");
-      return (await res.json()) as {
-        connected: boolean;
-        email: string | null;
-        configured: boolean;
-      };
+      try {
+        const res = await fetch("/api/campaigns");
+        if (!res.ok) return { connected: false, email: null, configured: false };
+        const data = await res.json();
+        return {
+          connected: true,
+          email: null,
+          configured: true,
+          sentToday: data.sentToday || 0,
+          dailyCap: data.dailyCap || 40,
+          remainingToday: data.remainingToday || 0,
+          warmupDay: data.warmupDay,
+          isWarmup: data.isWarmup,
+        };
+      } catch {
+        return { connected: false, email: null, configured: false };
+      }
     },
   });
 }
@@ -267,13 +277,10 @@ export function useDisconnectGmailMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/auth/gmail/status", { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to disconnect Gmail");
-      return await res.json();
+      return { success: true };
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
-      queryClient.invalidateQueries({ queryKey: ["settings"] });
+      queryClient.invalidateQueries({ queryKey: ["smtp-status"] });
     },
   });
 }

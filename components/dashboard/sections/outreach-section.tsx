@@ -13,6 +13,9 @@ import {
   AlertCircle,
   Loader2,
   ExternalLink,
+  Pause,
+  Play,
+  XCircle,
 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -210,13 +213,82 @@ export function OutreachSection() {
     toast.info("Attachment removed from outreach draft.");
   };
 
+  const [activeCampaignId, setActiveCampaignId] = React.useState<string | null>(null);
+  const [campaignProgress, setCampaignProgress] = React.useState<any | null>(null);
+
+  React.useEffect(() => {
+    if (!activeCampaignId) return;
+    let isMounted = true;
+
+    const fetchProgress = async () => {
+      try {
+        const res = await fetch(`/api/campaigns/${activeCampaignId}/progress`);
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted) {
+            setCampaignProgress(data.progress);
+            if (data.progress.status === "completed" || data.progress.status === "cancelled") {
+              refetchCampaignSummary();
+            }
+          }
+        }
+      } catch {}
+    };
+
+    fetchProgress();
+    const interval = setInterval(fetchProgress, 2500);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [activeCampaignId, refetchCampaignSummary]);
+
+  const handlePauseCampaign = async () => {
+    if (!activeCampaignId) return;
+    try {
+      await fetch(`/api/campaigns/${activeCampaignId}/pause`, { method: "POST" });
+      toast.info("Campaign paused.");
+      const res = await fetch(`/api/campaigns/${activeCampaignId}/progress`);
+      if (res.ok) {
+        const data = await res.json();
+        setCampaignProgress(data.progress);
+      }
+    } catch {}
+  };
+
+  const handleResumeCampaign = async () => {
+    if (!activeCampaignId) return;
+    try {
+      await fetch(`/api/campaigns/${activeCampaignId}/resume`, { method: "POST" });
+      toast.success("Campaign resumed.");
+      const res = await fetch(`/api/campaigns/${activeCampaignId}/progress`);
+      if (res.ok) {
+        const data = await res.json();
+        setCampaignProgress(data.progress);
+      }
+    } catch {}
+  };
+
+  const handleCancelCampaign = async () => {
+    if (!activeCampaignId) return;
+    try {
+      await fetch(`/api/campaigns/${activeCampaignId}/cancel`, { method: "POST" });
+      toast.warning("Campaign cancelled.");
+      const res = await fetch(`/api/campaigns/${activeCampaignId}/progress`);
+      if (res.ok) {
+        const data = await res.json();
+        setCampaignProgress(data.progress);
+      }
+    } catch {}
+  };
+
   const handleStartCampaign = async () => {
     setConfirmDialogOpen(false);
     setIsSending(true);
 
     try {
       const res = await createCampaignMutation.mutateAsync({
-        name: `US Singing Bowls Wholesale Outreach - ${new Date().toLocaleDateString()}`,
+        name: `US Wholesale Outreach - ${new Date().toLocaleDateString()}`,
         product: "Singing Bowls",
         country: "United States",
         subject,
@@ -227,7 +299,10 @@ export function OutreachSection() {
 
       setIsSending(false);
       refetchCampaignSummary();
-      toast.success("Outreach Campaign Dispatched!", {
+      if (res.campaignId || res.campaign?.id) {
+        setActiveCampaignId(res.campaignId || res.campaign?.id);
+      }
+      toast.success("Outreach Campaign Queued!", {
         description: res.message,
       });
     } catch (err: any) {
@@ -239,7 +314,7 @@ export function OutreachSection() {
   const handleSendTestEmail = async () => {
     setIsTesting(true);
     try {
-      const recipient = gmailStatus?.email || settings?.senderEmail || "exportleads.demo@gmail.com";
+      const recipient = settings?.senderEmail || "test@example.com";
       const res = await fetch("/api/campaigns/test-send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -271,69 +346,118 @@ export function OutreachSection() {
 
   return (
     <div className="space-y-6 animate-fade-in-slide">
-      {/* Gmail OAuth Live Status Banner */}
-      <div
-        className={`flex items-center justify-between p-3.5 rounded-xl border text-xs shadow-sm transition-colors ${
-          gmailStatus?.connected
-            ? "bg-accent/5 border-accent/30 text-foreground"
-            : "bg-warning/10 border-warning/30 text-foreground"
-        }`}
-      >
+      {/* Live Campaign Runner Progress Card */}
+      {campaignProgress && (
+        <Card className="p-4 border-accent/40 bg-accent/5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-sm text-foreground">Campaign Queue Progress</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                  campaignProgress.status === "completed"
+                    ? "bg-emerald-500/20 text-emerald-400"
+                    : campaignProgress.status === "paused"
+                    ? "bg-amber-500/20 text-amber-400"
+                    : campaignProgress.status === "cancelled"
+                    ? "bg-rose-500/20 text-rose-400"
+                    : "bg-accent/20 text-accent"
+                }`}
+              >
+                {campaignProgress.status}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {campaignProgress.status === "running" && (
+                <Button size="sm" variant="outline" onClick={handlePauseCampaign} className="h-7 text-xs gap-1">
+                  <Pause className="w-3 h-3" /> Pause
+                </Button>
+              )}
+              {campaignProgress.status === "paused" && (
+                <Button size="sm" variant="outline" onClick={handleResumeCampaign} className="h-7 text-xs gap-1">
+                  <Play className="w-3 h-3" /> Resume
+                </Button>
+              )}
+              {(campaignProgress.status === "running" ||
+                campaignProgress.status === "paused" ||
+                campaignProgress.status === "queued") && (
+                <Button size="sm" variant="destructive" onClick={handleCancelCampaign} className="h-7 text-xs gap-1">
+                  <XCircle className="w-3 h-3" /> Cancel
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>
+                Dispatched {campaignProgress.sentCount} of {campaignProgress.totalPlanned} planned
+                {campaignProgress.bouncedCount > 0 && ` (${campaignProgress.bouncedCount} bounced)`}
+              </span>
+              <span className="font-mono font-bold text-accent">
+                {campaignProgress.totalPlanned > 0
+                  ? Math.round((campaignProgress.sentCount / campaignProgress.totalPlanned) * 100)
+                  : 0}%
+              </span>
+            </div>
+            <div className="w-full bg-secondary rounded-full h-2 overflow-hidden">
+              <div
+                className="bg-accent h-2 transition-all duration-300"
+                style={{
+                  width: `${
+                    campaignProgress.totalPlanned > 0
+                      ? Math.min(100, Math.round((campaignProgress.sentCount / campaignProgress.totalPlanned) * 100))
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+
+          {campaignProgress.currentLeadEmail && campaignProgress.status === "running" && (
+            <p className="text-xs text-muted-foreground">
+              Current recipient: <strong className="text-foreground">{campaignProgress.currentLeadEmail}</strong> ({campaignProgress.currentLeadCompany})
+            </p>
+          )}
+
+          {campaignProgress.logs && campaignProgress.logs.length > 0 && (
+            <div className="p-2.5 rounded bg-background/80 border border-border text-[11px] font-mono space-y-1 max-h-28 overflow-y-auto">
+              {campaignProgress.logs.slice(-5).map((log: any, idx: number) => (
+                <div key={idx} className="text-muted-foreground flex items-center gap-1.5">
+                  <span className="text-accent">&gt;</span>
+                  <span>{log.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* SMTP Live Status Banner */}
+      <div className="flex items-center justify-between p-3.5 rounded-xl border text-xs shadow-sm bg-accent/5 border-accent/30 text-foreground">
         <div className="flex items-center gap-3">
-          <div
-            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-              gmailStatus?.connected
-                ? "bg-accent/20 text-accent"
-                : "bg-warning/20 text-warning"
-            }`}
-          >
-            {gmailStatus?.connected ? <CheckCircle2 className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-accent/20 text-accent">
+            <Mail className="w-4 h-4" />
           </div>
           <div>
             <p className="font-semibold text-foreground flex items-center gap-2">
-              <span>Gmail Outreach Engine</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
-                  gmailStatus?.connected
-                    ? "bg-accent/20 text-accent"
-                    : "bg-warning/20 text-warning"
-                }`}
-              >
-                {gmailStatus?.connected ? "OAuth Connected" : "Connection Required"}
+              <span>SMTP Outreach Engine</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-accent/20 text-accent">
+                Direct SMTP
               </span>
             </p>
             <p className="text-muted-foreground mt-0.5">
-              {gmailStatus?.connected
-                ? `Authorized to dispatch real B2B inquiries as ${gmailStatus.email} via Google Workspace API.`
-                : "Connect your Gmail account via Google OAuth to dispatch real cold outreach with PDF attachments."}
+              Dispatches authenticated B2B commercial inquiries via Gmail SMTP with human-like delays, CAN-SPAM compliance, and catalog attachments.
             </p>
           </div>
         </div>
 
-        <div>
-          {gmailStatus?.connected ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDisconnectGmail}
-              className="text-xs h-7 border-border hover:bg-destructive/10 hover:text-destructive"
-            >
-              Disconnect
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={handleConnectGmail}
-              className="text-xs h-7 gap-1.5 bg-accent text-accent-foreground font-semibold"
-            >
-              <span>Connect Gmail</span>
-              <ExternalLink className="w-3 h-3" />
-            </Button>
-          )}
+        <div className="text-xs text-muted-foreground font-mono">
+          Pool: Active (Port 587 TLS)
         </div>
       </div>
 
-      {/* Gmail Connection & Throttle Card */}
+      {/* Connection & Throttle Card */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className="p-4 md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -343,20 +467,14 @@ export function OutreachSection() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-sm text-foreground">
-                  Sender: {gmailStatus?.email || settings?.senderEmail || "exportleads.demo@gmail.com"}
+                  Sender: {settings?.senderEmail || "SMTP Transport"}
                 </span>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                    gmailStatus?.connected
-                      ? "bg-accent/20 text-accent"
-                      : "bg-secondary text-muted-foreground"
-                  }`}
-                >
-                  {gmailStatus?.connected ? "OAuth Active" : "Unconnected"}
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent/20 text-accent">
+                  SMTP Active
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Google Workspace SMTP relay with DKIM, SPF &amp; DMARC compliance headers
+                Authenticated Gmail SMTP relay with DKIM, SPF &amp; CAN-SPAM compliance headers
               </p>
             </div>
           </div>
@@ -685,10 +803,6 @@ export function OutreachSection() {
             size="lg"
             disabled={isSending || queueCount === 0}
             onClick={() => {
-              if (!gmailStatus?.connected && process.env.NODE_ENV !== "test") {
-                toast.error("Please connect your Gmail account before launching outreach.");
-                return;
-              }
               setConfirmDialogOpen(true);
             }}
             className="w-full sm:w-auto min-w-[220px] gap-2 font-semibold bg-accent text-accent-foreground hover:bg-accent/90"
@@ -696,7 +810,7 @@ export function OutreachSection() {
             {isSending ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Dispatching Emails...</span>
+                <span>Queueing Outreach...</span>
               </>
             ) : (
               <>
@@ -712,7 +826,7 @@ export function OutreachSection() {
       <AlertDialog open={confirmDialogOpen} onOpenChange={setConfirmDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Start Cold Outreach via Gmail?</AlertDialogTitle>
+            <AlertDialogTitle>Start Cold Outreach Campaign?</AlertDialogTitle>
             <AlertDialogDescription>
               You are about to queue{" "}
               <strong className="text-foreground">
@@ -732,7 +846,7 @@ export function OutreachSection() {
           <AlertDialogFooter>
             <AlertDialogCancel>Review Draft</AlertDialogCancel>
             <AlertDialogAction onClick={handleStartCampaign}>
-              Yes, Dispatch Emails
+              Yes, Queue Emails
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
