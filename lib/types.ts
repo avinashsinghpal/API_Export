@@ -7,6 +7,7 @@ export type SourceType =
   | "manual"
   | "GOOGLE"
   | "GOOGLE_PLACES"
+  | "GEOAPIFY"
   | "DIRECTORY"
   | "WEBSITE"
   | "LINKEDIN"
@@ -48,6 +49,7 @@ export interface Lead {
   createdAt: string;
   called?: boolean;
   callNotes?: string;
+  needsWebsiteResearch?: boolean;
 }
 
 export interface DiscoveryRun {

@@ -18,6 +18,7 @@ export const BuyerTypeEnum = z.enum([
 export const LeadSourceEnum = z.enum([
   "GOOGLE",
   "GOOGLE_PLACES",
+  "GEOAPIFY",
   "DIRECTORY",
   "WEBSITE",
   "LINKEDIN",
@@ -54,13 +55,14 @@ export const AIClassificationEnum = z.enum([
 
 export const DiscoverySearchInputSchema = z.object({
   product: z.string().min(2, "Product name is required"),
-  category: z.string().optional().default("Home Decor"),
+  category: z.string().optional(),
   country: z.string().default("United States"),
   state: z.string().optional(),
   city: z.string().optional(),
+  cities: z.array(z.string()).max(10).optional(),
   buyerTypes: z.array(z.string()).default(["Wholesaler", "Showroom", "Importer"]),
-  providers: z.array(z.string()).default(["google_places", "google_search", "web_enrich"]),
-  resultCap: z.number().int().positive().max(100).default(20),
+  providers: z.array(z.string()).default(["geoapify", "google_places"]),
+  resultCap: z.number().int().positive().max(100).default(60),
 });
 
 export type DiscoverySearchInput = z.infer<typeof DiscoverySearchInputSchema>;
@@ -76,10 +78,14 @@ export const RawLeadSchema = z.object({
   contactName: z.string().optional(),
   contactTitle: z.string().optional(),
   email: z.string().optional(),
-  source: LeadSourceEnum.default("GOOGLE_PLACES"),
+  source: LeadSourceEnum.default("GEOAPIFY"),
   sourceRef: z.string().optional(),
   buyerType: BuyerTypeEnum.default("UNKNOWN"),
   snippet: z.string().optional(),
+  categories: z.array(z.string()).optional(),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
+  needsWebsiteResearch: z.boolean().optional(),
 });
 
 export type RawLead = z.infer<typeof RawLeadSchema>;

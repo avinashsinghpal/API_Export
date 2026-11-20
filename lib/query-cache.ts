@@ -38,6 +38,10 @@ function readCacheMap(): Map<string, CacheEntry> {
 
 function writeCacheMap(map: Map<string, CacheEntry>) {
   try {
+    const dir = path.dirname(CACHE_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     const list = Array.from(map.values());
     fs.writeFileSync(CACHE_FILE, JSON.stringify(list, null, 2), "utf-8");
   } catch (err) {
@@ -55,7 +59,7 @@ export async function getCachedQuery(queryText: string): Promise<any | null> {
   return null;
 }
 
-export async function setCachedQuery(queryText: string, data: any): Promise<void> {
+export async function setCachedQuery(queryText: string, data: any, ttlMs?: number): Promise<void> {
   const hash = getHash(queryText);
   const cache = readCacheMap();
   const now = Date.now();
@@ -64,7 +68,7 @@ export async function setCachedQuery(queryText: string, data: any): Promise<void
     queryText,
     data,
     createdAt: now,
-    expiresAt: now + TTL_MS,
+    expiresAt: now + (ttlMs ?? TTL_MS),
   });
   writeCacheMap(cache);
 }

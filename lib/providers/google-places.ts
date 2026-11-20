@@ -5,7 +5,7 @@ import { getCachedQuery, setCachedQuery } from "../query-cache";
 import { checkQuotaSafety, incrementQuotaUsage } from "../quota-manager";
 import { prisma } from "../db";
 
-export function buildTargetedQueries(input: DiscoverySearchInput): string[] {
+export function buildTargetedQueries(input: Partial<DiscoverySearchInput> & { product: string }): string[] {
   const product = input.product.trim();
   const location = [input.city, input.state, input.country].filter(Boolean).join(" ");
   const buyerTypes = input.buyerTypes && input.buyerTypes.length > 0
@@ -43,9 +43,8 @@ export class GooglePlacesProvider implements DiscoveryProvider {
     }
 
     if (!apiKey || apiKey.length < 10 || apiKey.includes("your-google")) {
-      throw new Error(
-        "Google Places API Key is missing. To fetch real buyers, please add your GOOGLE_PLACES_API_KEY in .env.local or enter it in the Settings section."
-      );
+      logger.info({ provider: this.id }, "Google Places API key is missing or not configured. Skipping Google Places provider.");
+      return;
     }
 
     const queries = buildTargetedQueries(input);
@@ -122,11 +121,11 @@ export class GooglePlacesProvider implements DiscoveryProvider {
 
         const lead: RawLead = {
           company: place.displayName?.text || "Showroom Business",
-          website: place.websiteUri || "",
-          phone: place.nationalPhoneNumber || "",
-          address: place.formattedAddress || "",
-          city: input.city || "Austin",
-          state: input.state || "Texas",
+          website: place.websiteUri || undefined,
+          phone: place.nationalPhoneNumber || undefined,
+          address: place.formattedAddress || undefined,
+          city: input.city || undefined,
+          state: input.state || undefined,
           country: input.country || "United States",
           source: "GOOGLE_PLACES",
           sourceRef: place.id ? `places:${place.id}` : `query:${query}`,
