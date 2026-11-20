@@ -330,52 +330,54 @@ class LeadsDataStore {
     this.addActivityLog(workspaceId, "lead_created", id, { company: newLead.company });
 
     // Persist to SQLite
-    prisma.lead.upsert({
-      where: { emailLower: newLead.emailLower || id },
-      update: {
-        company: newLead.company,
-        domain: newLead.domain,
-        website: newLead.website,
-        contactName: newLead.contactName,
-        email: newLead.email,
-        phone: newLead.phone,
-        state: newLead.state,
-        city: newLead.city,
-        source: newLead.source,
-        buyerType: newLead.buyerType,
-        emailValid: newLead.emailValid,
-        emailValidationReason: newLead.emailValidationReason,
-        aiClass: newLead.aiClass,
-        aiConfidence: newLead.aiConfidence,
-        aiReasoning: newLead.aiReasoning,
-        emailStatus: newLead.emailStatus,
-        called: newLead.called,
-        callNotes: newLead.callNotes,
-      },
-      create: {
-        id: newLead.id,
-        company: newLead.company,
-        domain: newLead.domain,
-        website: newLead.website,
-        contactName: newLead.contactName,
-        email: newLead.email,
-        emailLower: newLead.emailLower || newLead.id,
-        phone: newLead.phone,
-        state: newLead.state,
-        city: newLead.city,
-        country: newLead.country,
-        source: newLead.source,
-        buyerType: newLead.buyerType,
-        emailValid: newLead.emailValid,
-        emailValidationReason: newLead.emailValidationReason,
-        aiClass: newLead.aiClass,
-        aiConfidence: newLead.aiConfidence,
-        aiReasoning: newLead.aiReasoning,
-        emailStatus: newLead.emailStatus,
-        called: newLead.called,
-        callNotes: newLead.callNotes,
-      },
-    }).catch(() => {});
+    if (process.env.DATABASE_URL) {
+      prisma.lead.upsert({
+        where: { emailLower: newLead.emailLower || id },
+        update: {
+          company: newLead.company,
+          domain: newLead.domain,
+          website: newLead.website,
+          contactName: newLead.contactName,
+          email: newLead.email,
+          phone: newLead.phone,
+          state: newLead.state,
+          city: newLead.city,
+          source: newLead.source,
+          buyerType: newLead.buyerType,
+          emailValid: newLead.emailValid,
+          emailValidationReason: newLead.emailValidationReason,
+          aiClass: newLead.aiClass,
+          aiConfidence: newLead.aiConfidence,
+          aiReasoning: newLead.aiReasoning,
+          emailStatus: newLead.emailStatus,
+          called: newLead.called,
+          callNotes: newLead.callNotes,
+        },
+        create: {
+          id: newLead.id,
+          company: newLead.company,
+          domain: newLead.domain,
+          website: newLead.website,
+          contactName: newLead.contactName,
+          email: newLead.email,
+          emailLower: newLead.emailLower || newLead.id,
+          phone: newLead.phone,
+          state: newLead.state,
+          city: newLead.city,
+          country: newLead.country,
+          source: newLead.source,
+          buyerType: newLead.buyerType,
+          emailValid: newLead.emailValid,
+          emailValidationReason: newLead.emailValidationReason,
+          aiClass: newLead.aiClass,
+          aiConfidence: newLead.aiConfidence,
+          aiReasoning: newLead.aiReasoning,
+          emailStatus: newLead.emailStatus,
+          called: newLead.called,
+          callNotes: newLead.callNotes,
+        },
+      }).catch(() => {});
+    }
 
     return { lead: newLead };
   }
@@ -472,29 +474,31 @@ class LeadsDataStore {
     this.runs.set(id, newRun);
 
     // Save to SQLite
-    prisma.discoveryRun.upsert({
-      where: { id },
-      update: {
-        status: newRun.status.toUpperCase(),
-        foundCount: newRun.leadsFound,
-        duplicatesCount: newRun.duplicatesBlocked,
-      },
-      create: {
-        id,
-        params: JSON.stringify({
-          product: newRun.product,
-          category: newRun.category,
-          country: newRun.country,
-          state: newRun.state,
-          city: newRun.city,
-          sources: newRun.sources,
-        }),
-        status: newRun.status.toUpperCase(),
-        foundCount: newRun.leadsFound,
-        duplicatesCount: newRun.duplicatesBlocked,
-        startedAt: new Date(newRun.startedAt || Date.now()),
-      },
-    }).catch(() => {});
+    if (process.env.DATABASE_URL) {
+      prisma.discoveryRun.upsert({
+        where: { id },
+        update: {
+          status: newRun.status.toUpperCase(),
+          foundCount: newRun.leadsFound,
+          duplicatesCount: newRun.duplicatesBlocked,
+        },
+        create: {
+          id,
+          params: JSON.stringify({
+            product: newRun.product,
+            category: newRun.category,
+            country: newRun.country,
+            state: newRun.state,
+            city: newRun.city,
+            sources: newRun.sources,
+          }),
+          status: newRun.status.toUpperCase(),
+          foundCount: newRun.leadsFound,
+          duplicatesCount: newRun.duplicatesBlocked,
+          startedAt: new Date(newRun.startedAt || Date.now()),
+        },
+      }).catch(() => {});
+    }
 
     return newRun;
   }
@@ -504,6 +508,7 @@ class LeadsDataStore {
   }
 
   public async addRunLog(runId: string, level: string, message: string) {
+    if (!process.env.DATABASE_URL) return;
     try {
       await prisma.runLog.create({
         data: {
