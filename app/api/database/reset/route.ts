@@ -12,6 +12,8 @@ export async function POST(req: NextRequest) {
     await prisma.runLog.deleteMany();
     await prisma.discoveryRun.deleteMany();
     await prisma.activityLog.deleteMany();
+    await prisma.sendLog.deleteMany();
+    await prisma.campaign.deleteMany();
 
     // Reset leadsStore
     leadsStore.resetStore();
