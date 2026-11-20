@@ -42,30 +42,54 @@ Open your browser to: **[http://localhost:3000](http://localhost:3000)**
 
 ---
 
-## 2. API Keys & Free Quota Setup
+## 2. API Keys & Discovery Provider Setup
 
-ExportLeads runs in **Local Demo Mode** out of the box using realistic pre-seeded US buyer directory data. To execute live searches against real US businesses, configure your free API keys:
+ExportLeads runs in **Local Demo Mode** out of the box using realistic pre-seeded US buyer directory data. To execute live searches against real US businesses, configure one or both discovery providers:
 
-### 2.1 Google Places API (New)
+### 2.1 Free Discovery with Geoapify (OpenStreetMap) — Recommended & Free
+ExportLeads supports free B2B discovery powered by OpenStreetMap via the Geoapify Places API:
+1. Sign up for a free Geoapify account at [https://myprojects.geoapify.com/](https://myprojects.geoapify.com/) (no credit card required).
+2. Create a project and copy your API key.
+3. Add the key to `.env.local`:
+   ```bash
+   GEOAPIFY_API_KEY="your-geoapify-api-key-here"
+   GEOAPIFY_DAILY_CREDIT_LIMIT="2500" # Optional: default 2,500 credits/day
+   ```
+4. **Daily Credit Budget Math:**
+   - The free plan provides **3,000 credits per day** with a rate limit of up to 5 requests/sec.
+   - Geocoding coordinates are cached locally for 30 days (costs 1 credit initially, 0 credits for repeat queries).
+   - Places searches cost ~1 credit per buyer-type keyword combination.
+   - ExportLeads enforces an automatic pre-run budget check (`GEOAPIFY_DAILY_CREDIT_LIMIT="2500"`) leaving a safe headroom below the 3,000 free tier.
+5. **OpenStreetMap Data Coverage Caveats:**
+   - OpenStreetMap contains extensive spatial listings for wholesale hubs, specialty gift shops, yoga studios, and showrooms across US metropolitan areas.
+   - However, OSM data frequently lacks direct websites or contact email addresses. ExportLeads marks such records with a **"Needs website research"** badge rather than dropping them. You can then run the built-in polite website crawler (`/contact`, `/about`) or use the Manual Sourcing Playbook to enrich contacts.
+6. **Live Smoke Test:**
+   Verify your Geoapify key and connectivity anytime:
+   ```bash
+   node scripts/geoapify-smoke.mjs
+   ```
+7. **Attribution Requirement:**
+   On the free plan, attribution is required. ExportLeads automatically renders this in the discovery interface:
+   > *Data © OpenStreetMap contributors — Powered by Geoapify*
+
+### 2.2 Google Places API (New) — Optional
+Google Places is supported alongside Geoapify for exporters who already have a Google Cloud billing account:
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/).
-2. Create a new project (e.g. `exportleads-discovery`).
-3. Navigate to **APIs & Services &rarr; Library** and search for **Places API (New)**. Click **Enable**.
-4. Go to **APIs & Services &rarr; Credentials** and click **Create Credentials &rarr; API key**.
-5. Copy your key into `.env.local`:
+2. Create a project, enable **Places API (New)**, and generate an API key.
+3. Add the key to `.env.local`:
    ```bash
    GOOGLE_PLACES_API_KEY="AIzaSyYourGeneratedPlacesKeyHere"
    ```
+*(Note: If no Google key is set, ExportLeads automatically defaults to Geoapify and skips Google Places silently with an INFO log.)*
 
-### 2.2 How to Set a Quota Cap & Budget Alert in Google Cloud
-To guarantee you stay 100% within Google Cloud's free tier:
+### 2.3 How to Set a Quota Cap & Budget Alert in Google Cloud
+To guarantee you stay within Google Cloud's free tier credits:
 1. In Google Cloud Console, navigate to **Billing &rarr; Budgets & alerts**.
 2. Click **Create Budget**. Name it `ExportLeads Free Tier Guard`.
-3. Set the budget amount to **$10.00 / month**. Check the boxes for alerts at **50% ($5.00)** and **90% ($9.00)** sent to your email.
-4. Navigate to **APIs & Services &rarr; Enabled APIs &rarr; Places API (New) &rarr; Quotas**.
-5. Locate **Text Search Requests** and edit the quota limit to **100 requests per day**.
-6. ExportLeads also enforces a local safety stop defined by `MONTHLY_PLACES_REQUEST_LIMIT="100"` in `.env.local` to prevent accidental overages.
+3. Set the budget amount to **$10.00 / month**. Check the alert boxes for **50% ($5.00)** and **90% ($9.00)**.
+4. ExportLeads also enforces a local safety stop defined by `MONTHLY_PLACES_REQUEST_LIMIT="100"` in `.env.local`.
 
-### 2.3 Google Gemini API (AI Classification)
+### 2.4 Google Gemini API (AI Classification)
 1. Visit [Google AI Studio](https://aistudio.google.com/app/apikey).
 2. Click **Create API key** (free tier includes 15 RPM).
 3. Paste the key into `.env.local`:
@@ -139,16 +163,21 @@ For trade fair attendees and manual outreach, the **Manual Sourcing Toolkit** (a
 
 ## 6. Testing
 
-Run the full Vitest unit test suite (28 passing tests):
+Run the full Vitest unit test suite (57 passing tests across 15 test files):
 ```bash
 npm test
 ```
 The test suite validates:
-- E.164 phone normalization, root-domain extraction, and state abbreviation mapping (`tests/normalizer.test.ts`).
-- Root-domain deduplication and Jaro-Winkler company fuzzy matching (`tests/dedupe.test.ts`).
-- RFC-822 syntax, disposable domains, and DNS MX resolution (`tests/dns.test.ts`).
-- Places multi-angle query building (`tests/places-queries.test.ts`).
-- Monthly quota safety counters (`tests/quota.test.ts`).
-- Polite crawler email extraction and SSRF private IP rejection (`tests/crawler.test.ts`).
-- Gemini structured JSON output validation and consumer filtering (`tests/gemini.test.ts`).
-- Anti-spam scoring and merge token resolution (`tests/spam-risk.test.ts`).
+- **Geoapify Places & Geocoding:** 30-day geocode caching, spatial rect bounding box construction, 429 exponential backoff, 401/403 actionable auth handling, API key query redaction, and OpenStreetMap feature parsing without Austin/Texas defaults (`tests/geoapify-provider.test.ts`, `tests/geoapify-comprehensive.test.ts`).
+- **Buyer Type Taxonomy:** Category validation against official Geoapify Places OpenAPI fixtures, 11 buyer profile configurations, and request cap limits (`tests/buyer-type-map.test.ts`).
+- **Daily Credit Budgeting:** 2,500 daily credit limit enforcement, request estimation, cached vs uncached request counting (`tests/geoapify-quota.test.ts`).
+- **Provider Registry & Discovery Route:** Multi-provider iteration, failure isolation, 400 response on missing keys, and fair resultCap per-slice allocation (`tests/registry.test.ts`, `tests/discovery-route.test.ts`).
+- **Settings & Security:** Key masking (`••••••••1234`), credential persistence, and provider status reporting (`tests/settings.test.ts`).
+- **Contact Normalization & Deduplication:** E.164 phone normalization, root-domain extraction, state mapping, and Jaro-Winkler company matching (`tests/normalizer.test.ts`, `tests/dedupe.test.ts`).
+- **Email Hygiene & Anti-Spam:** RFC-822 syntax, disposable domains, and DNS MX resolution (`tests/dns.test.ts`, `tests/spam-risk.test.ts`).
+- **Polite Crawler & Gemini AI:** robots.txt compliance, SSRF rejection, and semantic B2B classification (`tests/crawler.test.ts`, `tests/gemini.test.ts`).
+
+---
+
+### Attribution
+Data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors — Powered by [Geoapify](https://www.geoapify.com/).
