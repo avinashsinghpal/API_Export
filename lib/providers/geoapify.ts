@@ -4,6 +4,7 @@ import { logger } from "../logger";
 import { getCachedQuery, setCachedQuery } from "../query-cache";
 import { prisma } from "../db";
 import { getBuyerTypeConfig, MAX_KEYWORDS_PER_BUYER_TYPE } from "../buyer-type-map";
+import { incrementGeoapifyUsage } from "../geoapify-quota";
 
 const GEOCODE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const RATE_LIMIT_DELAY_MS = 220; // safe rate limiter for 5 req/s max
@@ -98,6 +99,7 @@ export async function geocodeLocation(
   )}&filter=countrycode:us&limit=1&apiKey=${apiKey}`;
 
   const res = await rateLimitedFetch(url);
+  await incrementGeoapifyUsage(1);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     logger.warn({ status: res.status, body: text.slice(0, 150) }, "Geoapify geocoding failed");
@@ -219,6 +221,7 @@ export class GeoapifyProvider implements DiscoveryProvider {
         let response: Response;
         try {
           response = await rateLimitedFetch(placesUrl);
+          await incrementGeoapifyUsage(1);
         } catch (err: any) {
           logger.error({ error: redactApiKey(err.message || String(err)), provider: this.id }, "Geoapify search request failed");
           if (err.message && err.message.includes("auth error")) {

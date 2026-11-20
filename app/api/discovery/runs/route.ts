@@ -14,6 +14,7 @@ import { normalizeEmail, normalizeDomain } from "@/lib/normalizer";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/db";
 import { checkQuotaSafety } from "@/lib/quota-manager";
+import { checkGeoapifyBudget, estimateGeoapifyRequests } from "@/lib/geoapify-quota";
 
 export async function GET(req: NextRequest) {
   try {
@@ -105,7 +106,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Google Places quota safety check if google_places is involved
+    // 2. Quota / Budget safety checks
+    if (providersToRun.some((p) => p.id === "geoapify")) {
+      const estimate = await estimateGeoapifyRequests(input);
+      const budgetCheck = await checkGeoapifyBudget(estimate.totalEstimatedRequests);
+      if (!budgetCheck.allowed) {
+        if (providersToRun.length === 1) {
+          return NextResponse.json({ error: budgetCheck.message }, { status: 429 });
+        }
+        logger.warn({ message: budgetCheck.message }, "Skipping Geoapify provider due to daily budget limit");
+        providersToRun = providersToRun.filter((p) => p.id !== "geoapify");
+      }
+    }
+
     if (providersToRun.some((p) => p.id === "google_places")) {
       const buyerTypeCount = input.buyerTypes?.length || 3;
       const safetyCheck = await checkQuotaSafety("google_places", buyerTypeCount);
