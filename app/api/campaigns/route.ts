@@ -6,6 +6,7 @@ import { buildRfc2822Message, sendGmailMessage } from "@/lib/gmail";
 import { resolveAttachment } from "@/lib/attachments";
 import { prisma } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { getSmtpStatus, EmailNotConfiguredError } from "@/lib/smtp";
 
 async function getSentTodayCount(workspaceId: string): Promise<number> {
   const startOfDay = new Date();
@@ -53,6 +54,17 @@ export async function POST(req: NextRequest) {
     const auth = await requireAuth(req);
     const body = await req.json();
     const input = CreateCampaignSchema.parse(body);
+
+    const smtpStatus = getSmtpStatus();
+    if (!smtpStatus.configured && !smtpStatus.dryRun) {
+      return NextResponse.json(
+        {
+          error:
+            "Email is not configured. Add SMTP_USER and SMTP_PASS (Gmail app password) to .env.local.",
+        },
+        { status: 400 }
+      );
+    }
 
     const settings = leadsStore.getSettings();
     const dailyCap = input.sendConfig.dailyCap || settings.dailyCap || 40;
@@ -127,11 +139,13 @@ export async function POST(req: NextRequest) {
           senderAddress: settings.senderAddress,
         });
 
-        await sendGmailMessage(rawMime);
+        const dispatchResult = await sendGmailMessage(rawMime);
 
-        leadsStore.updateLead(lead.id, auth.workspaceId, {
-          emailStatus: "sent",
-        });
+        if (!dispatchResult.simulated) {
+          leadsStore.updateLead(lead.id, auth.workspaceId, {
+            emailStatus: "sent",
+          });
+        }
 
         sentCount++;
         sendResults.push({
@@ -203,13 +217,20 @@ export async function POST(req: NextRequest) {
       bodyTemplate: input.bodyTemplate,
       attachmentId: input.attachmentId,
       sent: sentCount,
-      delivered: sentCount,
+      delivered: 0,
       bounced: bounceCount,
       status: campaignStatus,
     });
 
+    const successMessage = smtpStatus.dryRun
+      ? `SIMULATED - ${sentCount} emails simulated (EMAIL_DRY_RUN=true, no emails sent).`
+      : campaignStatus === "paused"
+      ? `Campaign paused: High bounce rate detected (>5%). Dispatched ${sentCount} emails.`
+      : `Campaign started! Dispatched ${sentCount} emails.`;
+
     return NextResponse.json({
       success: true,
+      simulated: smtpStatus.dryRun,
       campaign: {
         ...campaign,
         id: dbCampaign?.id || campaign.id,
@@ -218,12 +239,18 @@ export async function POST(req: NextRequest) {
       bounceCount,
       status: campaignStatus,
       results: sendResults,
-      message:
-        campaignStatus === "paused"
-          ? `Campaign paused: High bounce rate detected (>5%). Dispatched ${sentCount} emails.`
-          : `Campaign started! Dispatched ${sentCount} emails via Gmail.`,
+      message: successMessage,
     });
   } catch (err: any) {
+    if (err instanceof EmailNotConfiguredError || err.name === "EmailNotConfiguredError") {
+      return NextResponse.json(
+        {
+          error:
+            "Email is not configured. Add SMTP_USER and SMTP_PASS (Gmail app password) to .env.local.",
+        },
+        { status: 400 }
+      );
+    }
     return NextResponse.json({ error: err.message || "Failed to start campaign" }, { status: 400 });
   }
 }

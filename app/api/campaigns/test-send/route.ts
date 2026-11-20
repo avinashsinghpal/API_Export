@@ -4,6 +4,7 @@ import { TestEmailSchema } from "@/lib/validations";
 import { leadsStore } from "@/lib/leads-store";
 import { buildRfc2822Message, sendGmailMessage } from "@/lib/gmail";
 import { resolveAttachment } from "@/lib/attachments";
+import { EmailNotConfiguredError, getSmtpStatus } from "@/lib/smtp";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,6 +12,17 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const input = TestEmailSchema.parse(body);
     const settings = leadsStore.getSettings();
+
+    const smtpStatus = getSmtpStatus();
+    if (!smtpStatus.configured && !smtpStatus.dryRun) {
+      return NextResponse.json(
+        {
+          error:
+            "Email is not configured. Add SMTP_USER and SMTP_PASS (Gmail app password) to .env.local.",
+        },
+        { status: 400 }
+      );
+    }
 
     const attachment = input.attachmentId ? resolveAttachment(input.attachmentId) : null;
 
@@ -33,12 +45,30 @@ export async function POST(req: NextRequest) {
 
     const dispatchResult = await sendGmailMessage(rawMime);
 
+    if (dispatchResult.simulated) {
+      return NextResponse.json({
+        success: true,
+        simulated: true,
+        messageId: dispatchResult.messageId,
+        message: `SIMULATED - no email was sent to ${input.recipientEmail} (EMAIL_DRY_RUN=true).`,
+      });
+    }
+
     return NextResponse.json({
       success: true,
       messageId: dispatchResult.messageId,
-      message: `Test email successfully sent to ${input.recipientEmail}!`,
+      message: `Test email dispatched to ${input.recipientEmail}.`,
     });
   } catch (err: any) {
+    if (err instanceof EmailNotConfiguredError || err.name === "EmailNotConfiguredError") {
+      return NextResponse.json(
+        {
+          error:
+            "Email is not configured. Add SMTP_USER and SMTP_PASS (Gmail app password) to .env.local.",
+        },
+        { status: 400 }
+      );
+    }
     return NextResponse.json({ error: err.message || "Failed to send test email" }, { status: 400 });
   }
 }
