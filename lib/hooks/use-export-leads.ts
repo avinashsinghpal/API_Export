@@ -152,6 +152,7 @@ export function useRunDiscoveryMutation() {
       country?: string;
       state?: string;
       city?: string;
+      cities?: string[];
       buyerTypes?: string[];
       providers?: string[];
       resultCap?: number;

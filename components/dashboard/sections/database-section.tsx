@@ -479,22 +479,28 @@ export function DatabaseSection() {
                             <p className="font-semibold text-foreground truncate max-w-[180px]">
                               {lead.company}
                             </p>
-                            <a
-                              href={lead.website}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-[11px] text-muted-foreground hover:text-accent flex items-center gap-1 truncate max-w-[160px]"
-                            >
-                              <span>{lead.website.replace("https://", "")}</span>
-                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                            </a>
+                            {lead.website ? (
+                              <a
+                                href={lead.website}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-[11px] text-muted-foreground hover:text-accent flex items-center gap-1 truncate max-w-[160px]"
+                              >
+                                <span>{lead.website.replace("https://", "").replace("http://", "")}</span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-500 border border-amber-500/30 font-medium">
+                                Needs website research
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span className="font-medium text-foreground">{lead.contactName}</span>
+                        <span className="font-medium text-foreground">{lead.contactName || "Unknown"}</span>
                         <p className="text-[11px] text-muted-foreground">{lead.buyerType}</p>
                       </td>
 
@@ -515,20 +521,20 @@ export function DatabaseSection() {
                               <AlertCircle className="w-3.5 h-3.5 text-warning shrink-0" />
                             </span>
                           )}
-                          <span className="truncate max-w-[180px] text-foreground">{lead.email}</span>
+                          <span className="truncate max-w-[180px] text-foreground">{lead.email || "Unknown"}</span>
                         </div>
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <p className="font-mono text-muted-foreground">{lead.phone || "N/A"}</p>
+                        <p className="font-mono text-muted-foreground">{lead.phone || "Unknown"}</p>
                         <p className="text-[11px] text-foreground">
-                          {lead.city}, {lead.state}
+                          {[lead.city, lead.state].filter(Boolean).join(", ") || "Unknown"}
                         </p>
                       </td>
 
                       <td className="py-3.5 px-4">
                         <Badge variant="secondary" className="capitalize">
-                          {lead.source}
+                          {lead.source === "GEOAPIFY" ? "Geoapify (OpenStreetMap)" : lead.source}
                         </Badge>
                       </td>
 

@@ -15,6 +15,7 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
@@ -49,16 +50,31 @@ export function DiscoverySection() {
   const [product, setProduct] = React.useState("Singing Bowls");
   const [category, setCategory] = React.useState("Home Decor");
   const [country, setCountry] = React.useState("United States");
-  const [stateFilter, setStateFilter] = React.useState("Texas");
-  const [cityFilter, setCityFilter] = React.useState("Austin");
+  const [citiesText, setCitiesText] = React.useState("");
+  const [resultCap, setResultCap] = React.useState(60);
 
-  // Providers toggles
-  const [sources, setSources] = React.useState({
-    google_places: true,
-    google_search: true,
-    apollo: true,
-    web_enrich: true,
-  });
+  // Providers selector ("geoapify" | "google_places" | "both")
+  const [providerMode, setProviderMode] = React.useState<"geoapify" | "google_places" | "both">("geoapify");
+  const [budgetStatus, setBudgetStatus] = React.useState<{
+    geoapify?: { limit: number; used: number; remaining: number; configured: boolean };
+    google_places?: { limit: number; remaining: number; configured: boolean };
+  }>({});
+
+  React.useEffect(() => {
+    fetch("/api/discovery/budget")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) {
+          setBudgetStatus(data);
+          if (data.geoapify?.configured) {
+            setProviderMode("geoapify");
+          } else if (data.google_places?.configured) {
+            setProviderMode("google_places");
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Buyer types multi-select chips
   const [buyerTypes, setBuyerTypes] = React.useState<string[]>([
@@ -75,7 +91,20 @@ export function DiscoverySection() {
     "Wellness Stores",
     "Distributors",
     "Showrooms",
+    "Yoga Studios",
+    "Metaphysical Shops",
+    "Gift Shops",
+    "Himalayan Import Stores",
+    "Home Decor Shops",
   ];
+
+  const parsedCities = React.useMemo(() => {
+    return citiesText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+  }, [citiesText]);
 
   // Active Tab: Automated vs Manual Toolkit
   const [activeTab, setActiveTab] = React.useState<"automated" | "manual">("automated");
@@ -93,8 +122,8 @@ export function DiscoverySection() {
     email: "",
     phone: "",
     website: "",
-    state: "Texas",
-    city: "Austin",
+    state: "",
+    city: "",
     buyerType: "WHOLESALER",
   });
 
@@ -111,11 +140,12 @@ export function DiscoverySection() {
   const handleRunDiscovery = async () => {
     setIsRunning(true);
     setProgress(5);
-    setLogs([`[0.0s] Initializing discovery pipeline for '${product}' in ${country} (${stateFilter || "All"})...`]);
+    setLogs([`[0.0s] Initializing discovery pipeline for '${product}' across ${parsedCities.length} location(s)...`]);
 
-    const activeProviders = Object.entries(sources)
-      .filter(([_, v]) => v)
-      .map(([k]) => k);
+    const activeProviders =
+      providerMode === "both"
+        ? ["geoapify", "google_places"]
+        : [providerMode];
 
     try {
       // Connect to SSE stream
@@ -139,11 +169,12 @@ export function DiscoverySection() {
         product,
         category,
         country,
-        state: stateFilter,
-        city: cityFilter,
+        cities: parsedCities.length > 0 ? parsedCities : undefined,
+        city: parsedCities.length === 1 ? parsedCities[0].split(",")[0]?.trim() : undefined,
+        state: parsedCities.length === 1 ? parsedCities[0].split(",")[1]?.trim() : undefined,
         buyerTypes,
         providers: activeProviders,
-        resultCap: 15,
+        resultCap,
       });
 
       eventSource.close();
@@ -192,8 +223,8 @@ export function DiscoverySection() {
         email: "",
         phone: "",
         website: "",
-        state: "Texas",
-        city: "Austin",
+        state: "",
+        city: "",
         buyerType: "WHOLESALER",
       });
     } catch (err: any) {
@@ -310,66 +341,129 @@ export function DiscoverySection() {
                   </Select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Target State / City (Niche Hub)
-                  </label>
-                  <Input
-                    value={stateFilter}
-                    onChange={(e) => setStateFilter(e.target.value)}
-                    placeholder="e.g. Texas, California, Florida"
+                <div className="space-y-1.5 sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Target Hubs (City, State — one per line, max 10)
+                    </label>
+                    <span className="text-[10px] text-muted-foreground font-mono">
+                      {parsedCities.length} / 10 target(s)
+                    </span>
+                  </div>
+                  <Textarea
+                    value={citiesText}
+                    onChange={(e) => setCitiesText(e.target.value)}
+                    placeholder="Austin, Texas&#10;Dallas, Texas&#10;Seattle, Washington"
+                    rows={2}
+                    className="text-xs font-mono"
                   />
                 </div>
               </div>
 
-              {/* Provider Toggles */}
-              <div className="pt-2 border-t border-border">
-                <label className="text-xs font-semibold text-muted-foreground block mb-3">
-                  Connected Data Discovery Providers
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-secondary/50 border border-border">
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Google Places</p>
-                      <p className="text-[10px] text-muted-foreground">Showrooms</p>
-                    </div>
-                    <Switch
-                      checked={sources.google_places}
-                      onCheckedChange={(c) => setSources((s) => ({ ...s, google_places: c }))}
+              {/* Provider Source Selector & Result Cap */}
+              <div className="pt-2 border-t border-border space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block">
+                      Discovery Source Engine
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Choose free OpenStreetMap discovery or Google Places
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-medium text-muted-foreground">Result Cap:</label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={resultCap}
+                      onChange={(e) => setResultCap(Math.max(1, Math.min(100, parseInt(e.target.value) || 60)))}
+                      className="w-20 h-7 text-xs font-mono"
                     />
                   </div>
+                </div>
 
-                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-secondary/50 border border-border">
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Google Search</p>
-                      <p className="text-[10px] text-muted-foreground">Wholesalers</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Geoapify (free) */}
+                  <div
+                    onClick={() => {
+                      if (budgetStatus.geoapify?.configured) setProviderMode("geoapify");
+                    }}
+                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
+                      providerMode === "geoapify"
+                        ? "border-accent bg-accent/10"
+                        : "border-border bg-secondary/40 hover:bg-secondary/70"
+                    } ${!budgetStatus.geoapify?.configured ? "opacity-60 cursor-not-allowed" : ""}`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-foreground">Geoapify (free)</span>
+                      <Badge variant="success" className="text-[10px]">Free Tier</Badge>
                     </div>
-                    <Switch
-                      checked={sources.google_search}
-                      onCheckedChange={(c) => setSources((s) => ({ ...s, google_search: c }))}
-                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      OpenStreetMap Data • 3,000 credits/day
+                    </p>
+                    {!budgetStatus.geoapify?.configured && (
+                      <p className="text-[10px] text-destructive mt-1 font-mono">
+                        Add GEOAPIFY_API_KEY in .env.local
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-secondary/50 border border-border">
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Apollo B2B</p>
-                      <p className="text-[10px] text-muted-foreground">Procurement</p>
+                  {/* Google Places */}
+                  <div
+                    onClick={() => {
+                      if (budgetStatus.google_places?.configured) setProviderMode("google_places");
+                    }}
+                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
+                      providerMode === "google_places"
+                        ? "border-accent bg-accent/10"
+                        : "border-border bg-secondary/40 hover:bg-secondary/70"
+                    } ${!budgetStatus.google_places?.configured ? "opacity-60 cursor-not-allowed" : ""}`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-foreground">Google Places</span>
+                      <Badge variant="outline" className="text-[10px]">Paid Key</Badge>
                     </div>
-                    <Switch
-                      checked={sources.apollo}
-                      onCheckedChange={(c) => setSources((s) => ({ ...s, apollo: c }))}
-                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      Google Maps Data • Text Search v1
+                    </p>
+                    {!budgetStatus.google_places?.configured && (
+                      <p className="text-[10px] text-destructive mt-1 font-mono">
+                        Add GOOGLE_PLACES_API_KEY in .env.local
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-secondary/50 border border-border">
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Web Enricher</p>
-                      <p className="text-[10px] text-muted-foreground">robots.txt safe</p>
+                  {/* Both */}
+                  <div
+                    onClick={() => {
+                      if (budgetStatus.geoapify?.configured && budgetStatus.google_places?.configured) {
+                        setProviderMode("both");
+                      }
+                    }}
+                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
+                      providerMode === "both"
+                        ? "border-accent bg-accent/10"
+                        : "border-border bg-secondary/40 hover:bg-secondary/70"
+                    } ${
+                      !budgetStatus.geoapify?.configured || !budgetStatus.google_places?.configured
+                        ? "opacity-60 cursor-not-allowed"
+                        : ""
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-foreground">Both Providers</span>
+                      <Badge variant="accent" className="text-[10px]">Combined</Badge>
                     </div>
-                    <Switch
-                      checked={sources.web_enrich}
-                      onCheckedChange={(c) => setSources((s) => ({ ...s, web_enrich: c }))}
-                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      Multi-angle cross discovery &amp; dedupe
+                    </p>
+                    {(!budgetStatus.geoapify?.configured || !budgetStatus.google_places?.configured) && (
+                      <p className="text-[10px] text-muted-foreground mt-1 font-mono">
+                        Requires both API keys
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -411,12 +505,19 @@ export function DiscoverySection() {
                   <Coins className="w-3.5 h-3.5 text-accent" />
                   <span className="font-semibold text-foreground">Pre-Run Estimate:</span>
                   <span className="text-muted-foreground">
-                    ~{buyerTypes.length} targeted queries ({cityFilter || "Austin"}, {stateFilter || "Texas"})
+                    ~{buyerTypes.length * 2 * Math.max(1, parsedCities.length)} queries across {parsedCities.length || 1} location(s)
                   </span>
                 </div>
-                <Badge variant="outline" className="text-[10px] text-accent border-accent/40 font-mono">
-                  {buyerTypes.length} Places API Calls • 7d Cache Active
-                </Badge>
+                <div className="flex items-center gap-2">
+                  {budgetStatus.geoapify?.configured && (
+                    <Badge variant="outline" className="text-[10px] text-accent border-accent/40 font-mono">
+                      Daily Credits: {budgetStatus.geoapify.remaining} / {budgetStatus.geoapify.limit}
+                    </Badge>
+                  )}
+                  <Badge variant="secondary" className="text-[10px] font-mono">
+                    Cap: {resultCap} leads
+                  </Badge>
+                </div>
               </div>
 
               {/* Action Button */}
@@ -597,6 +698,10 @@ export function DiscoverySection() {
                   </tbody>
                 </table>
               </div>
+              <div className="p-3 border-t border-border bg-secondary/20 flex flex-wrap items-center justify-between text-[11px] text-muted-foreground gap-2">
+                <span>Data © OpenStreetMap contributors — Powered by Geoapify</span>
+                <span className="font-mono">Real-time local deduplication &amp; hygiene verified</span>
+              </div>
             </CardContent>
           </Card>
         </>
@@ -634,7 +739,7 @@ export function DiscoverySection() {
                 </CardDescription>
               </CardHeader>
               <div className="p-3 rounded-lg bg-secondary font-mono text-xs text-accent break-all select-all">
-                (&quot;Buyer&quot; OR &quot;Purchaser&quot; OR &quot;Procurement Manager&quot; OR &quot;Category Manager&quot;) AND (&quot;{product}&quot; OR &quot;{category}&quot;) AND (&quot;{cityFilter || stateFilter || country}&quot;)
+                (&quot;Buyer&quot; OR &quot;Purchaser&quot; OR &quot;Procurement Manager&quot; OR &quot;Category Manager&quot;) AND (&quot;{product}&quot; OR &quot;{category}&quot;) AND (&quot;{parsedCities[0] || country}&quot;)
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Button
@@ -642,7 +747,7 @@ export function DiscoverySection() {
                   size="sm"
                   className="text-xs gap-1.5"
                   onClick={() => {
-                    const str = `("Buyer" OR "Purchaser" OR "Procurement Manager" OR "Category Manager") AND ("${product}" OR "${category}") AND ("${cityFilter || stateFilter || country}")`;
+                    const str = `("Buyer" OR "Purchaser" OR "Procurement Manager" OR "Category Manager") AND ("${product}" OR "${category}") AND ("${parsedCities[0] || country}")`;
                     navigator.clipboard.writeText(str);
                     toast.success("LinkedIn query copied!");
                   }}
@@ -652,7 +757,7 @@ export function DiscoverySection() {
                 </Button>
                 <a
                   href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
-                    `("Buyer" OR "Purchaser" OR "Procurement Manager") AND "${product}" "${cityFilter || stateFilter || country}"`
+                    `("Buyer" OR "Purchaser" OR "Procurement Manager") AND "${product}" "${parsedCities[0] || country}"`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -673,7 +778,7 @@ export function DiscoverySection() {
                 </CardDescription>
               </CardHeader>
               <div className="p-3 rounded-lg bg-secondary font-mono text-xs text-accent break-all select-all">
-                &quot;{product}&quot; wholesale OR showroom intext:&quot;{cityFilter || stateFilter}&quot; intext:&quot;{country}&quot; -amazon -walmart -ebay
+                &quot;{product}&quot; wholesale OR showroom intext:&quot;{parsedCities[0] || country}&quot; -amazon -walmart -ebay
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Button
@@ -681,7 +786,7 @@ export function DiscoverySection() {
                   size="sm"
                   className="text-xs gap-1.5"
                   onClick={() => {
-                    const str = `"${product}" wholesale OR showroom intext:"${cityFilter || stateFilter}" intext:"${country}" -amazon -walmart -ebay`;
+                    const str = `"${product}" wholesale OR showroom intext:"${parsedCities[0] || country}" -amazon -walmart -ebay`;
                     navigator.clipboard.writeText(str);
                     toast.success("Google query copied!");
                   }}
@@ -691,7 +796,7 @@ export function DiscoverySection() {
                 </Button>
                 <a
                   href={`https://www.google.com/maps/search/${encodeURIComponent(
-                    `${product} wholesale showroom ${cityFilter} ${stateFilter} ${country}`
+                    `${product} wholesale showroom ${parsedCities[0] || country}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -770,7 +875,7 @@ export function DiscoverySection() {
                   <ExternalLink className="w-3.5 h-3.5 text-accent" />
                 </a>
                 <a
-                  href={`https://www.yellowpages.com/search?search_terms=${encodeURIComponent(product + " wholesale")}&geo_location_terms=${encodeURIComponent((cityFilter ? cityFilter + ", " : "") + stateFilter)}`}
+                  href={`https://www.yellowpages.com/search?search_terms=${encodeURIComponent(product + " wholesale")}&geo_location_terms=${encodeURIComponent(parsedCities[0] || country)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between p-2.5 rounded-lg bg-secondary hover:bg-secondary/80 text-xs text-foreground transition-colors"
@@ -779,7 +884,7 @@ export function DiscoverySection() {
                   <ExternalLink className="w-3.5 h-3.5 text-accent" />
                 </a>
                 <a
-                  href={`https://www.yelp.com/search?find_desc=${encodeURIComponent(product + " showroom")}&find_loc=${encodeURIComponent((cityFilter ? cityFilter + ", " : "") + stateFilter)}`}
+                  href={`https://www.yelp.com/search?find_desc=${encodeURIComponent(product + " showroom")}&find_loc=${encodeURIComponent(parsedCities[0] || country)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between p-2.5 rounded-lg bg-secondary hover:bg-secondary/80 text-xs text-foreground transition-colors"
@@ -788,7 +893,7 @@ export function DiscoverySection() {
                   <ExternalLink className="w-3.5 h-3.5 text-accent" />
                 </a>
                 <a
-                  href={`https://www.chamberofcommerce.com/search?what=${encodeURIComponent(product)}&where=${encodeURIComponent((cityFilter ? cityFilter + ", " : "") + stateFilter)}`}
+                  href={`https://www.chamberofcommerce.com/search?what=${encodeURIComponent(product)}&where=${encodeURIComponent(parsedCities[0] || country)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between p-2.5 rounded-lg bg-secondary hover:bg-secondary/80 text-xs text-foreground transition-colors"
