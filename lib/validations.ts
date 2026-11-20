@@ -178,6 +178,7 @@ export const TestEmailSchema = z.object({
   recipientEmail: z.string().email(),
   subject: z.string(),
   bodyTemplate: z.string(),
+  attachmentId: z.string().optional(),
   attachmentName: z.string().optional(),
 });
 
@@ -198,6 +199,8 @@ export const WorkspaceSettingsSchema = z.object({
   emailSignature: z.string().optional(),
   geoapifyApiKey: z.string().optional(),
   googlePlacesApiKey: z.string().optional(),
+  gmailRefreshToken: z.string().optional(),
+  gmailConnectedEmail: z.string().optional(),
 });
 
 export const ProviderCredentialInputSchema = z.object({

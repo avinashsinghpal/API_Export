@@ -118,5 +118,26 @@ model Setting {
   googlePlacesApiKey String?
   geminiApiKey       String?
   geoapifyApiKey     String?
+  gmailRefreshToken  String?
+  gmailConnectedEmail String?
   updatedAt          DateTime @updatedAt
+}
+
+model Campaign {
+  id           String   @id @default(cuid())
+  workspaceId  String   @default("default-workspace")
+  name         String
+  product      String
+  country      String
+  subject      String
+  bodyTemplate String
+  attachmentId String?
+  status       String   @default("active") // active | paused | cancelled | completed
+  sentToday    Int      @default(0)
+  totalSent    Int      @default(0)
+  bounceCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([workspaceId])
 }

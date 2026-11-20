@@ -1,8 +1,11 @@
+import fs from "fs";
+import path from "path";
 import nodemailer from "nodemailer";
 import { google } from "googleapis";
 import { decryptSecret } from "./crypto";
 import { logger } from "./logger";
 import { leadsStore } from "./leads-store";
+import { prisma } from "./db";
 
 export interface SendEmailOptions {
   toEmail: string;
@@ -15,6 +18,7 @@ export interface SendEmailOptions {
   bodyTemplate: string;
   attachmentBuffer?: Buffer;
   attachmentFilename?: string;
+  attachmentPath?: string;
   workspaceId: string;
   senderName: string;
   senderEmail: string;
@@ -192,10 +196,24 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
   const mailComposer = nodemailer.createTransport({ streamTransport: true });
 
   const attachments: any[] = [];
-  if (options.attachmentBuffer && options.attachmentFilename) {
+  let finalBuffer = options.attachmentBuffer;
+  let finalFilename = options.attachmentFilename;
+
+  if (!finalBuffer && options.attachmentPath && fs.existsSync(options.attachmentPath)) {
+    try {
+      finalBuffer = fs.readFileSync(options.attachmentPath);
+      if (!finalFilename) {
+        finalFilename = path.basename(options.attachmentPath);
+      }
+    } catch (err: any) {
+      logger.warn({ path: options.attachmentPath, error: err.message }, "Could not read attachment from path");
+    }
+  }
+
+  if (finalBuffer && finalFilename) {
     attachments.push({
-      filename: options.attachmentFilename,
-      content: options.attachmentBuffer,
+      filename: finalFilename,
+      content: finalBuffer,
       contentType: "application/pdf",
     });
   }
@@ -215,25 +233,68 @@ export async function buildRfc2822Message(options: SendEmailOptions): Promise<st
   };
 
   const info: any = await mailComposer.sendMail(mailOptions);
-  return info.message.toString();
+  const chunks: Buffer[] = [];
+  for await (const chunk of info.message) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * Returns a configured Google OAuth2 client.
+ */
+export function getGoogleOAuthClient(redirectUri?: string) {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const defaultRedirect = `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth/gmail/callback`;
+  return new google.auth.OAuth2(clientId, clientSecret, redirectUri || defaultRedirect);
 }
 
 /**
  * Dispatches an email via Google Gmail API.
- * Uses refresh token OAuth2 client.
+ * Uses refresh token OAuth2 client or falls back to simulation mode if GMAIL_SIMULATE=true.
  */
 export async function sendGmailMessage(
   rawRfc2822Mime: string,
   oauthTokens?: { refreshToken?: string; accessToken?: string }
 ): Promise<{ messageId: string; threadId: string }> {
+  // Check if simulation mode is explicitly requested
+  if (process.env.GMAIL_SIMULATE === "true") {
+    logger.info("Simulating Gmail message dispatch with RFC 2822 payload (GMAIL_SIMULATE=true)");
+    return {
+      messageId: `sim-msg-${Date.now()}`,
+      threadId: `sim-thread-${Date.now()}`,
+    };
+  }
+
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
-  if (clientId && clientSecret && oauthTokens?.refreshToken) {
+  let refreshToken = oauthTokens?.refreshToken;
+
+  // Resolve refresh token from DB if not passed directly
+  if (!refreshToken && process.env.DATABASE_URL) {
+    try {
+      const setting = await prisma.setting.findUnique({ where: { id: "default" } });
+      if (setting?.gmailRefreshToken) {
+        refreshToken = decryptSecret(setting.gmailRefreshToken);
+      }
+    } catch {}
+  }
+
+  // Also check leadsStore in-memory if DB lookup yielded nothing
+  if (!refreshToken) {
+    const memSettings = leadsStore.getSettings() as any;
+    if (memSettings?.gmailRefreshToken) {
+      refreshToken = decryptSecret(memSettings.gmailRefreshToken);
+    }
+  }
+
+  if (clientId && clientSecret && refreshToken) {
     try {
       const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
       oauth2Client.setCredentials({
-        refresh_token: decryptSecret(oauthTokens.refreshToken),
+        refresh_token: refreshToken,
       });
 
       const gmail = google.gmail({ version: "v1", auth: oauth2Client });
@@ -260,10 +321,6 @@ export async function sendGmailMessage(
     }
   }
 
-  // Simulated delivery for development environment
-  logger.info("Simulating Gmail message dispatch with RFC 2822 payload");
-  return {
-    messageId: `sim-msg-${Date.now()}`,
-    threadId: `sim-thread-${Date.now()}`,
-  };
+  // Neither credentials nor simulate flag was set
+  throw new Error("Gmail is not connected. Connect your Google account in Settings or Outreach tab.");
 }
