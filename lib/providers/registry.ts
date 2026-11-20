@@ -1,0 +1,94 @@
+import { DiscoveryProvider } from "./types";
+import { GooglePlacesProvider } from "./google-places";
+import { GeoapifyProvider } from "./geoapify";
+import { ApolloProvider } from "./apollo";
+import { prisma } from "../db";
+
+const providerInstances: Record<string, DiscoveryProvider> = {
+  geoapify: new GeoapifyProvider(),
+  google_places: new GooglePlacesProvider(),
+  apollo: new ApolloProvider(),
+};
+
+export async function isProviderConfigured(providerId: string): Promise<boolean> {
+  let dbSetting: any = null;
+  if (process.env.DATABASE_URL) {
+    try {
+      dbSetting = await prisma.setting.findUnique({ where: { id: "default" } });
+    } catch {}
+  }
+
+  if (providerId === "geoapify") {
+    const key = process.env.GEOAPIFY_API_KEY || dbSetting?.geoapifyApiKey;
+    return Boolean(key && key.length >= 5 && !key.includes("your-geoapify"));
+  }
+
+  if (providerId === "google_places") {
+    const key = process.env.GOOGLE_PLACES_API_KEY || dbSetting?.googlePlacesApiKey;
+    return Boolean(key && key.length >= 10 && !key.includes("your-google"));
+  }
+
+  if (providerId === "apollo") {
+    const key = process.env.APOLLO_API_KEY;
+    return Boolean(key && key.length >= 10 && !key.includes("your-apollo") && !key.includes("mock") && !key.includes("demo"));
+  }
+
+  return false;
+}
+
+export function getProvider(providerId: string): DiscoveryProvider | null {
+  return providerInstances[providerId] || null;
+}
+
+export function getAllProviders(): DiscoveryProvider[] {
+  return Object.values(providerInstances);
+}
+
+export async function getConfiguredProviders(): Promise<DiscoveryProvider[]> {
+  const geoapifyConfigured = await isProviderConfigured("geoapify");
+  const googleConfigured = await isProviderConfigured("google_places");
+
+  const configured: DiscoveryProvider[] = [];
+
+  // Prefer geoapify (free) first when configured
+  if (geoapifyConfigured) {
+    configured.push(providerInstances.geoapify);
+  }
+  if (googleConfigured) {
+    configured.push(providerInstances.google_places);
+  }
+
+  return configured;
+}
+
+export async function getProviderStatus(): Promise<
+  Array<{
+    id: string;
+    name: string;
+    configured: boolean;
+    free: boolean;
+    note?: string;
+  }>
+> {
+  const [geoapifyConfigured, googleConfigured] = await Promise.all([
+    isProviderConfigured("geoapify"),
+    isProviderConfigured("google_places"),
+  ]);
+
+  return [
+    {
+      id: "geoapify",
+      name: "Geoapify (OpenStreetMap)",
+      configured: geoapifyConfigured,
+      free: true,
+      note: geoapifyConfigured ? "Ready (3,000 free credits/day)" : "Add GEOAPIFY_API_KEY in .env.local",
+    },
+    {
+      id: "google_places",
+      name: "Google Places API (New)",
+      configured: googleConfigured,
+      free: false,
+      note: googleConfigured ? "Ready" : "Add GOOGLE_PLACES_API_KEY in .env.local",
+    },
+  ];
+}

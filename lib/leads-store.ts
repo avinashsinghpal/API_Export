@@ -8,14 +8,14 @@ export interface StoredLead {
   company: string;
   domain: string;
   website: string;
-  contactName: string;
+  contactName?: string;
   contactTitle?: string;
   email: string;
   emailLower: string;
   phone: string;
   country: string;
-  state: string;
-  city: string;
+  state?: string;
+  city?: string;
   address?: string;
   source: string;
   sourceRef?: string;
@@ -31,6 +31,7 @@ export interface StoredLead {
   called: boolean;
   callNotes?: string;
   notes?: string;
+  needsWebsiteResearch?: boolean;
   createdAt: string;
   updatedAt: string;
   isDeleted: boolean;
@@ -134,6 +135,7 @@ class LeadsDataStore {
   }
 
   private async syncFromPrisma() {
+    if (!process.env.DATABASE_URL) return;
     try {
       const dbLeads = await prisma.lead.findMany();
       if (dbLeads && dbLeads.length > 0) {
@@ -226,10 +228,10 @@ class LeadsDataStore {
       list = list.filter(
         (l) =>
           l.company.toLowerCase().includes(q) ||
-          l.contactName.toLowerCase().includes(q) ||
+          (l.contactName ? l.contactName.toLowerCase().includes(q) : false) ||
           l.email.toLowerCase().includes(q) ||
-          l.city.toLowerCase().includes(q) ||
-          l.state.toLowerCase().includes(q)
+          (l.city ? l.city.toLowerCase().includes(q) : false) ||
+          (l.state ? l.state.toLowerCase().includes(q) : false)
       );
     }
 
@@ -296,14 +298,14 @@ class LeadsDataStore {
       company: normalizeCompanyName(lead.company || "Unnamed Company"),
       domain,
       website: lead.website || `https://${domain}`,
-      contactName: lead.contactName || "Purchasing Manager",
-      contactTitle: lead.contactTitle || "Buyer",
+      contactName: lead.contactName || undefined,
+      contactTitle: lead.contactTitle || undefined,
       email: lead.email || "",
       emailLower,
       phone: normalizePhone(lead.phone || ""),
       country: lead.country || "United States",
-      state: lead.state || "Texas",
-      city: lead.city || "Austin",
+      state: lead.state || undefined,
+      city: lead.city || undefined,
       address: lead.address || "",
       source: lead.source || "MANUAL",
       buyerType: lead.buyerType || "WHOLESALER",
@@ -318,6 +320,7 @@ class LeadsDataStore {
       called: lead.called || false,
       callNotes: lead.callNotes || "",
       notes: lead.notes || "",
+      needsWebsiteResearch: lead.needsWebsiteResearch ?? false,
       createdAt: now,
       updatedAt: now,
       isDeleted: false,

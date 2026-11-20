@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
-import { DiscoverySearchInputSchema } from "@/lib/validations";
+import { DiscoverySearchInputSchema, DiscoverySearchInput } from "@/lib/validations";
 import { leadsStore } from "@/lib/leads-store";
-import { GooglePlacesProvider, buildTargetedQueries } from "@/lib/providers/google-places";
-import { GoogleSearchProvider } from "@/lib/providers/google-search";
-import { ApolloProvider } from "@/lib/providers/apollo";
+import {
+  getProvider,
+  getConfiguredProviders,
+  isProviderConfigured,
+} from "@/lib/providers/registry";
+import { DiscoveryProvider } from "@/lib/providers/types";
 import { validateEmailHygiene } from "@/lib/dns";
 import { classifyLeadWithGemini } from "@/lib/gemini";
 import { normalizeEmail, normalizeDomain } from "@/lib/normalizer";
@@ -41,14 +44,14 @@ export async function GET(req: NextRequest) {
             product: parsed.product || "Singing Bowls",
             category: parsed.category || "Home Decor",
             country: parsed.country || "United States",
-            state: parsed.state,
-            city: parsed.city,
-            sources: parsed.sources || ["Google Places (New)"],
+            state: parsed.state || null,
+            city: parsed.city || null,
+            sources: parsed.sources || ["Geoapify (OpenStreetMap)"],
             leadsFound: r.foundCount,
             duplicatesBlocked: r.duplicatesCount,
             invalidCount: 0,
             b2bCount: Math.max(0, r.foundCount - 1),
-            costCredits: 2.5,
+            costCredits: 0,
             status: r.status.toLowerCase(),
             date: r.startedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
           };
@@ -70,11 +73,66 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const input = DiscoverySearchInputSchema.parse(body);
 
-    // Quota Safety Check
-    const queries = buildTargetedQueries(input);
-    const safetyCheck = await checkQuotaSafety("google_places", queries.length);
-    if (!safetyCheck.allowed) {
-      return NextResponse.json({ error: safetyCheck.message }, { status: 429 });
+    // 1. Resolve providers to run
+    let providersToRun: DiscoveryProvider[] = [];
+
+    if (input.providers && input.providers.length > 0) {
+      for (const pId of input.providers) {
+        const provider = getProvider(pId);
+        if (provider) {
+          const configured = await isProviderConfigured(pId);
+          if (configured) {
+            providersToRun.push(provider);
+          } else {
+            logger.info({ provider: pId }, `Provider ${pId} requested but not configured, skipping.`);
+          }
+        }
+      }
+    }
+
+    // If no explicit configured providers found from input.providers, fallback to all configured
+    if (providersToRun.length === 0) {
+      providersToRun = await getConfiguredProviders();
+    }
+
+    // If still no provider is configured, return HTTP 400 with required message
+    if (providersToRun.length === 0) {
+      return NextResponse.json(
+        {
+          error: "No discovery provider configured. Add GEOAPIFY_API_KEY (free) or GOOGLE_PLACES_API_KEY.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // 2. Google Places quota safety check if google_places is involved
+    if (providersToRun.some((p) => p.id === "google_places")) {
+      const buyerTypeCount = input.buyerTypes?.length || 3;
+      const safetyCheck = await checkQuotaSafety("google_places", buyerTypeCount);
+      if (!safetyCheck.allowed) {
+        // If google_places was the ONLY provider, return 429
+        if (providersToRun.length === 1) {
+          return NextResponse.json({ error: safetyCheck.message }, { status: 429 });
+        }
+        // Otherwise, drop google_places and continue with other providers
+        logger.warn({ message: safetyCheck.message }, "Skipping Google Places provider due to quota safety limit");
+        providersToRun = providersToRun.filter((p) => p.id !== "google_places");
+      }
+    }
+
+    // 3. Setup multi-city slices or single city search
+    const citiesToSearch: Array<{ city?: string; state?: string }> = [];
+    if (input.cities && input.cities.length > 0) {
+      for (const rawLine of input.cities) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const [c, s] = line.split(",").map((p) => p.trim());
+        citiesToSearch.push({ city: c || undefined, state: s || undefined });
+      }
+    } else if (input.city || input.state) {
+      citiesToSearch.push({ city: input.city || undefined, state: input.state || undefined });
+    } else {
+      citiesToSearch.push({ city: undefined, state: undefined });
     }
 
     const runId = `RUN-${Date.now().toString().slice(-4)}`;
@@ -83,85 +141,121 @@ export async function POST(req: NextRequest) {
       product: input.product,
       category: input.category,
       country: input.country,
-      state: input.state,
-      city: input.city,
-      sources: input.providers.includes("google_places") ? ["Google Places (New)"] : input.providers,
+      state: input.state || undefined,
+      city: input.city || undefined,
+      sources: providersToRun.map((p) => p.name),
       status: "running",
     });
 
-    await leadsStore.addRunLog(runId, "INFO", `Generating targeted search queries for '${input.product}' in ${input.city || "Austin"}, ${input.state || "Texas"}...`);
+    const locationDesc = [input.city, input.state, input.country].filter(Boolean).join(", ");
+    await leadsStore.addRunLog(
+      runId,
+      "INFO",
+      `Generating targeted search queries for '${input.product}' in ${locationDesc || input.country}...`
+    );
 
     const discoveredLeads: any[] = [];
     let duplicatesCount = 0;
+    const maxTotalLeads = input.resultCap || 60;
 
-    const provider = new GooglePlacesProvider();
-    await leadsStore.addRunLog(runId, "INFO", `Connecting to Google Places API (New) with field masks...`);
+    // Allocate result cap fairly across providers and cities so every query gets searched
+    const totalSlices = Math.max(1, providersToRun.length * citiesToSearch.length);
+    const perSliceCap = Math.max(5, Math.ceil(maxTotalLeads / totalSlices));
 
-    try {
-      for await (const rawLead of provider.search(input)) {
-        const domain = normalizeDomain(rawLead.website || "");
-        const cleanEmail = rawLead.email ? normalizeEmail(rawLead.email) : "";
+    for (const cityTarget of citiesToSearch) {
+      if (discoveredLeads.length >= maxTotalLeads) break;
 
-        // 1. Deduplication check
-        if (cleanEmail || domain) {
-          const dup = leadsStore.findDuplicate(auth.workspaceId, cleanEmail || `info@${domain}`, domain);
-          if (dup) {
-            duplicatesCount++;
-            await leadsStore.addRunLog(runId, "WARN", `Deduplication shield blocked: '${rawLead.company}' matches existing record (${dup.company}).`);
-            continue;
+      const sliceInput: DiscoverySearchInput = {
+        ...input,
+        city: cityTarget.city,
+        state: cityTarget.state,
+        resultCap: perSliceCap,
+      };
+
+      for (const provider of providersToRun) {
+        if (discoveredLeads.length >= maxTotalLeads) break;
+
+        await leadsStore.addRunLog(runId, "INFO", `Connecting to ${provider.name}...`);
+
+        try {
+          for await (const rawLead of provider.search(sliceInput)) {
+            const domain = normalizeDomain(rawLead.website || "");
+            const cleanEmail = rawLead.email ? normalizeEmail(rawLead.email) : "";
+
+            // Deduplication check
+            if (cleanEmail || domain) {
+              const dup = leadsStore.findDuplicate(auth.workspaceId, cleanEmail || `info@${domain}`, domain);
+              if (dup) {
+                duplicatesCount++;
+                await leadsStore.addRunLog(
+                  runId,
+                  "WARN",
+                  `Deduplication shield blocked: '${rawLead.company}' matches existing record (${dup.company}).`
+                );
+                continue;
+              }
+            }
+
+            // Email hygiene check (if email is present)
+            let hygiene = {
+              isValid: null as boolean | null,
+              reason: "No email provided; ready for crawler enrichment",
+            };
+            if (cleanEmail) {
+              hygiene = await validateEmailHygiene(cleanEmail);
+            }
+
+            // AI classification with Gemini
+            const classification = await classifyLeadWithGemini({
+              company: rawLead.company,
+              website: rawLead.website,
+              snippet: rawLead.snippet,
+              product: input.product,
+              category: input.category,
+            });
+
+            // Save to store and SQLite (never invent contactName/city/state defaults)
+            const { lead: createdLead } = leadsStore.createLead(auth.workspaceId, {
+              company: rawLead.company,
+              website: rawLead.website || (domain ? `https://${domain}` : ""),
+              contactName: rawLead.contactName || undefined,
+              contactTitle: rawLead.contactTitle || undefined,
+              email: cleanEmail,
+              phone: rawLead.phone || "",
+              country: rawLead.country,
+              state: rawLead.state || undefined,
+              city: rawLead.city || undefined,
+              address: rawLead.address || "",
+              source: rawLead.source || "GEOAPIFY",
+              sourceRef: rawLead.sourceRef || (domain ? `ref:${domain}` : `query:${input.product}`),
+              buyerType: classification.buyerType.toUpperCase() as any,
+              emailValid: hygiene.isValid,
+              emailValidationReason: hygiene.reason,
+              aiClass: classification.classification === "unknown" ? null : classification.classification,
+              aiConfidence: classification.confidence,
+              aiReasoning: classification.reasoning,
+              emailStatus: "not_sent",
+              needsWebsiteResearch: rawLead.needsWebsiteResearch,
+            });
+
+            if (createdLead) {
+              discoveredLeads.push(createdLead);
+              await leadsStore.addRunLog(
+                runId,
+                "SUCCESS",
+                `Discovered candidate buyer: ${createdLead.company} (${createdLead.buyerType})`
+              );
+            }
+
+            if (discoveredLeads.length >= maxTotalLeads) {
+              break;
+            }
           }
-        }
-
-        // 2. Email hygiene check (if email is present)
-        let hygiene = { isValid: null as boolean | null, reason: "No email provided by Place card; ready for crawler enrichment" };
-        if (cleanEmail) {
-          hygiene = await validateEmailHygiene(cleanEmail);
-        }
-
-        // 3. AI classification with Gemini
-        const classification = await classifyLeadWithGemini({
-          company: rawLead.company,
-          website: rawLead.website,
-          snippet: rawLead.snippet,
-          product: input.product,
-          category: input.category,
-        });
-
-        // 4. Save to store and SQLite
-        const { lead: createdLead } = leadsStore.createLead(auth.workspaceId, {
-          company: rawLead.company,
-          website: rawLead.website || (domain ? `https://${domain}` : ""),
-          contactName: rawLead.contactName || "Purchasing Team",
-          contactTitle: rawLead.contactTitle || "Wholesale Buyer",
-          email: cleanEmail,
-          phone: rawLead.phone || "",
-          country: rawLead.country,
-          state: rawLead.state,
-          city: rawLead.city,
-          address: rawLead.address || "",
-          source: "GOOGLE_PLACES",
-          sourceRef: rawLead.sourceRef || (domain ? `places:${domain}` : `query:${input.product}`),
-          buyerType: classification.buyerType.toUpperCase() as any,
-          emailValid: hygiene.isValid,
-          emailValidationReason: hygiene.reason,
-          aiClass: classification.classification === "unknown" ? null : classification.classification,
-          aiConfidence: classification.confidence,
-          aiReasoning: classification.reasoning,
-          emailStatus: "not_sent",
-        });
-
-        if (createdLead) {
-          discoveredLeads.push(createdLead);
-          await leadsStore.addRunLog(runId, "SUCCESS", `Discovered verified buyer: ${createdLead.company} (${createdLead.buyerType})`);
-        }
-
-        if (discoveredLeads.length >= input.resultCap) {
-          break;
+        } catch (err: any) {
+          logger.warn({ provider: provider.id, error: err.message }, "Provider error during discovery search");
+          await leadsStore.addRunLog(runId, "WARN", `Provider ${provider.name} warning: ${err.message}`);
         }
       }
-    } catch (err: any) {
-      logger.error({ error: err.message }, "Error during Places discovery execution");
-      await leadsStore.addRunLog(runId, "ERROR", `Discovery run interrupted: ${err.message}`);
     }
 
     // Finalize run
@@ -172,23 +266,29 @@ export async function POST(req: NextRequest) {
     run.status = "completed";
     run.finishedAt = new Date().toISOString();
 
-    await leadsStore.addRunLog(runId, "SUCCESS", `Discovery run completed. Found ${discoveredLeads.length} leads. Blocked ${duplicatesCount} duplicates.`);
+    await leadsStore.addRunLog(
+      runId,
+      "SUCCESS",
+      `Discovery run completed. Found ${discoveredLeads.length} leads. Blocked ${duplicatesCount} duplicates.`
+    );
 
     // Persist finalized run to SQLite
-    await prisma.discoveryRun.update({
-      where: { id: runId },
-      data: {
-        status: "COMPLETED",
-        foundCount: discoveredLeads.length,
-        duplicatesCount,
-        finishedAt: new Date(),
-      },
-    }).catch(() => {});
+    await prisma.discoveryRun
+      .update({
+        where: { id: runId },
+        data: {
+          status: "COMPLETED",
+          foundCount: discoveredLeads.length,
+          duplicatesCount,
+          finishedAt: new Date(),
+        },
+      })
+      .catch(() => {});
 
     return NextResponse.json({
       run,
       leads: discoveredLeads,
-      message: `Discovered ${discoveredLeads.length} verified B2B leads. Blocked ${duplicatesCount} duplicate companies.`,
+      message: `Discovered ${discoveredLeads.length} candidate B2B leads. Blocked ${duplicatesCount} duplicate companies.`,
     });
   } catch (err: any) {
     logger.error({ error: err.message }, "Discovery run API error");
