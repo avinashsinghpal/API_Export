@@ -20,7 +20,7 @@ async function getSentTodayCount(workspaceId: string): Promise<number> {
         },
       });
       return count;
-    } catch {}
+    } catch { }
   }
 
   // Fallback to leadsStore
@@ -192,7 +192,7 @@ export async function POST(req: NextRequest) {
             status: campaignStatus,
           },
         });
-      } catch {}
+      } catch { }
     }
 
     const campaign = leadsStore.createCampaign(auth.workspaceId, {

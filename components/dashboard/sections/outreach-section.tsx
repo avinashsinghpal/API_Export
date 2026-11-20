@@ -9,8 +9,12 @@ import {
   Shield,
   Trash2,
   Info,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  ExternalLink,
 } from "lucide-react";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +33,9 @@ import {
   useLeadsQuery,
   useSettingsQuery,
   useCreateCampaignMutation,
+  useCampaignSummaryQuery,
+  useGmailStatusQuery,
+  useDisconnectGmailMutation,
 } from "@/lib/hooks/use-export-leads";
 import { calculateSpamRisk } from "@/lib/email-helpers";
 import { toast } from "sonner";
@@ -36,6 +43,9 @@ import { toast } from "sonner";
 export function OutreachSection() {
   const { data: leadsData } = useLeadsQuery({ limit: 200 });
   const { data: settings } = useSettingsQuery();
+  const { data: campaignSummary, refetch: refetchCampaignSummary } = useCampaignSummaryQuery();
+  const { data: gmailStatus, refetch: refetchGmailStatus } = useGmailStatusQuery();
+  const disconnectGmailMutation = useDisconnectGmailMutation();
   const createCampaignMutation = useCreateCampaignMutation();
 
   const leads = leadsData?.leads || [];
@@ -49,10 +59,15 @@ export function OutreachSection() {
     `Dear {{contact_name}},\n\nI came across {{company_name}} while reviewing top-tier home decor and wellness showrooms in {{state}}, {{country}}.\n\nWe are direct manufacturers and exporters of authentic hand-hammered 7-metal Tibetan Singing Bowls, meditation bells, and bronze acoustic decor based in Moradabad & Jaipur, India.\n\nKey highlights for US wholesalers:\n• 100% hand-tuned frequencies (Chakra sets from 4" to 14")\n• Direct FOB / CIF pricing (saving 35-45% compared to US domestic distributors)\n• Custom laser engraving and retail gift packaging available\n• Low MOQ for trial orders with door-to-door DHL/Air Cargo delivery\n\nI have attached our 2026 Wholesale Product Presentation & Pricing Catalog (PDF) for your review.\n\nCould we arrange a brief 5-minute call or reply with your preferred bowl sizes for complimentary sample dispatch?\n\nWarm regards,\n\nAvinash Singh\nHead of International Trade\nAura Crafts Exports, India\nWhatsApp / Direct: +91 98110 23456\nWeb: https://auracraftsexports.com`
   );
 
-  const [attachment, setAttachment] = React.useState<{ name: string; size: string } | null>({
-    name: "Singing-Bowls-Wholesale-Catalog-2026.pdf",
-    size: "2.4 MB",
-  });
+  const [attachment, setAttachment] = React.useState<{
+    id?: string;
+    name: string;
+    size: string;
+    sizeMB?: number;
+  } | null>(null);
+
+  const [isUploading, setIsUploading] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Safeguards state
   const [safeguards, setSafeguards] = React.useState({
@@ -63,6 +78,18 @@ export function OutreachSection() {
     skipAlreadyContacted: true,
     autoStopBounce: true,
   });
+
+  // Listen for Gmail OAuth popup messages
+  React.useEffect(() => {
+    const handleMessage = (e: MessageEvent) => {
+      if (e.data?.type === "GMAIL_OAUTH_SUCCESS") {
+        refetchGmailStatus();
+        toast.success(`Gmail account connected: ${e.data.email || "Authorized"}`);
+      }
+    };
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [refetchGmailStatus]);
 
   // Eligible recipients
   const eligibleRecipients = React.useMemo(() => {
@@ -102,16 +129,85 @@ export function OutreachSection() {
       subject,
       body,
       hasAttachment: !!attachment,
-      attachmentSizeMB: 2.4,
+      attachmentSizeMB: attachment?.sizeMB || 2.4,
       hasUnsubscribe: true,
     });
   }, [subject, body, attachment]);
 
   const [confirmDialogOpen, setConfirmDialogOpen] = React.useState(false);
   const [isSending, setIsSending] = React.useState(false);
+  const [isTesting, setIsTesting] = React.useState(false);
 
   const insertToken = (token: string) => {
     setBody((prev) => `${prev} ${token}`);
+  };
+
+  const handleConnectGmail = () => {
+    window.open("/api/auth/gmail", "gmail-oauth", "width=520,height=640");
+  };
+
+  const handleDisconnectGmail = async () => {
+    try {
+      await disconnectGmailMutation.mutateAsync();
+      toast.success("Gmail disconnected successfully.");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to disconnect Gmail");
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      toast.error("Only PDF files are supported for catalog attachments.");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("Catalog PDF exceeds the 10MB limit.");
+      return;
+    }
+
+    setIsUploading(true);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await fetch("/api/campaigns/attachment", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+
+      setAttachment({
+        id: data.attachmentId,
+        name: data.filename,
+        size: `${data.sizeMB} MB`,
+        sizeMB: data.sizeMB,
+      });
+
+      toast.success(`Attached ${data.filename} (${data.sizeMB} MB)`);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload PDF attachment");
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveAttachment = async () => {
+    if (attachment?.id) {
+      try {
+        await fetch(`/api/campaigns/attachment?attachmentId=${attachment.id}`, {
+          method: "DELETE",
+        });
+      } catch {}
+    }
+    setAttachment(null);
+    toast.info("Attachment removed from outreach draft.");
   };
 
   const handleStartCampaign = async () => {
@@ -120,15 +216,17 @@ export function OutreachSection() {
 
     try {
       const res = await createCampaignMutation.mutateAsync({
-        name: `US Singing Bowls Wholesale - Q4 Campaign`,
+        name: `US Singing Bowls Wholesale Outreach - ${new Date().toLocaleDateString()}`,
         product: "Singing Bowls",
         country: "United States",
         subject,
         bodyTemplate: body,
+        attachmentId: attachment?.id,
         sendConfig: safeguards,
       });
 
       setIsSending(false);
+      refetchCampaignSummary();
       toast.success("Outreach Campaign Dispatched!", {
         description: res.message,
       });
@@ -139,46 +237,99 @@ export function OutreachSection() {
   };
 
   const handleSendTestEmail = async () => {
+    setIsTesting(true);
     try {
+      const recipient = gmailStatus?.email || settings?.senderEmail || "exportleads.demo@gmail.com";
       const res = await fetch("/api/campaigns/test-send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          recipientEmail: settings?.senderEmail || "exportleads.demo@gmail.com",
+          recipientEmail: recipient,
           subject,
           bodyTemplate: body,
+          attachmentId: attachment?.id,
+          attachmentName: attachment?.name,
         }),
       });
 
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed test send");
       toast.success("Test Email Dispatched!", {
-        description: json.message,
+        description: `Sent to ${recipient} with ${attachment ? attachment.name : "no attachment"}.`,
       });
     } catch (err: any) {
       toast.error(err.message || "Test send failed");
+    } finally {
+      setIsTesting(false);
     }
   };
 
+  const sentToday = campaignSummary?.sentToday ?? 0;
+  const effectiveDailyCap = campaignSummary?.dailyCap ?? safeguards.dailyCap ?? 40;
+  const remainingBudget = Math.max(0, effectiveDailyCap - sentToday);
+  const queueCount = Math.min(eligibleRecipients.length, remainingBudget, safeguards.dailyCap);
+
   return (
     <div className="space-y-6 animate-fade-in-slide">
-      {/* Coming Soon Notice */}
-      <div className="flex items-center justify-between p-3.5 rounded-xl bg-card border border-chart-1/30 text-xs shadow-sm">
+      {/* Gmail OAuth Live Status Banner */}
+      <div
+        className={`flex items-center justify-between p-3.5 rounded-xl border text-xs shadow-sm transition-colors ${
+          gmailStatus?.connected
+            ? "bg-accent/5 border-accent/30 text-foreground"
+            : "bg-warning/10 border-warning/30 text-foreground"
+        }`}
+      >
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-chart-1/15 text-chart-1 flex items-center justify-center shrink-0">
-            <Mail className="w-4 h-4" />
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+              gmailStatus?.connected
+                ? "bg-accent/20 text-accent"
+                : "bg-warning/20 text-warning"
+            }`}
+          >
+            {gmailStatus?.connected ? <CheckCircle2 className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
           </div>
           <div>
             <p className="font-semibold text-foreground flex items-center gap-2">
-              <span>Gmail Outreach Engine &amp; Reply Tracking</span>
-              <span className="px-2 py-0.5 rounded-full bg-chart-1/20 text-chart-1 text-[10px] font-mono font-bold uppercase">
-                Coming Soon
+              <span>Gmail Outreach Engine</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                  gmailStatus?.connected
+                    ? "bg-accent/20 text-accent"
+                    : "bg-warning/20 text-warning"
+                }`}
+              >
+                {gmailStatus?.connected ? "OAuth Connected" : "Connection Required"}
               </span>
             </p>
-            <p className="text-muted-foreground">
-              This interactive preview demonstrates the RFC-2822 MIME composer, merge tokens, and real-time spam scoring. Live email dispatching is intentionally deferred — no emails are sent in this local discovery edition.
+            <p className="text-muted-foreground mt-0.5">
+              {gmailStatus?.connected
+                ? `Authorized to dispatch real B2B inquiries as ${gmailStatus.email} via Google Workspace API.`
+                : "Connect your Gmail account via Google OAuth to dispatch real cold outreach with PDF attachments."}
             </p>
           </div>
+        </div>
+
+        <div>
+          {gmailStatus?.connected ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDisconnectGmail}
+              className="text-xs h-7 border-border hover:bg-destructive/10 hover:text-destructive"
+            >
+              Disconnect
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={handleConnectGmail}
+              className="text-xs h-7 gap-1.5 bg-accent text-accent-foreground font-semibold"
+            >
+              <span>Connect Gmail</span>
+              <ExternalLink className="w-3 h-3" />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -192,10 +343,16 @@ export function OutreachSection() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-sm text-foreground">
-                  Sender: {settings?.senderEmail || "exportleads.demo@gmail.com"}
+                  Sender: {gmailStatus?.email || settings?.senderEmail || "exportleads.demo@gmail.com"}
                 </span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] bg-accent/20 text-accent font-semibold">
-                  OAuth Active
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                    gmailStatus?.connected
+                      ? "bg-accent/20 text-accent"
+                      : "bg-secondary text-muted-foreground"
+                  }`}
+                >
+                  {gmailStatus?.connected ? "OAuth Active" : "Unconnected"}
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -206,10 +363,19 @@ export function OutreachSection() {
 
           <div className="sm:text-right space-y-1">
             <div className="text-xs text-muted-foreground">
-              Daily Limit: <strong className="text-foreground font-mono">18 / {settings?.dailyCap || 40}</strong>
+              Daily Limit:{" "}
+              <strong className="text-foreground font-mono">
+                {sentToday} / {effectiveDailyCap}
+              </strong>{" "}
+              ({remainingBudget} left)
             </div>
             <div className="w-40 sm:w-48 h-2 rounded-full bg-secondary overflow-hidden">
-              <div className="h-full bg-accent rounded-full" style={{ width: "45%" }} />
+              <div
+                className="h-full bg-accent rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.min(100, Math.round((sentToday / Math.max(1, effectiveDailyCap)) * 100))}%`,
+                }}
+              />
             </div>
           </div>
         </Card>
@@ -295,6 +461,14 @@ export function OutreachSection() {
               <span className="text-[11px] text-accent">PDF Deliverable</span>
             </label>
 
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="application/pdf,.pdf"
+              className="hidden"
+              onChange={handleFileUpload}
+            />
+
             {attachment ? (
               <div className="flex items-center justify-between p-3 rounded-lg bg-secondary/60 border border-accent/30">
                 <div className="flex items-center gap-3">
@@ -310,7 +484,7 @@ export function OutreachSection() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => setAttachment(null)}
+                  onClick={handleRemoveAttachment}
                   className="h-7 px-2 text-destructive hover:text-destructive"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -318,16 +492,21 @@ export function OutreachSection() {
               </div>
             ) : (
               <div
-                onClick={() =>
-                  setAttachment({
-                    name: "Singing-Bowls-Wholesale-Catalog-2026.pdf",
-                    size: "2.4 MB",
-                  })
-                }
+                onClick={() => fileInputRef.current?.click()}
                 className="border-2 border-dashed border-border rounded-lg p-4 text-center cursor-pointer hover:border-accent hover:bg-accent/5 transition-colors"
               >
-                <Paperclip className="w-5 h-5 text-muted-foreground mx-auto mb-1" />
-                <p className="text-xs font-medium text-foreground">Click to attach product catalog PDF</p>
+                {isUploading ? (
+                  <div className="flex items-center justify-center gap-2 py-1">
+                    <Loader2 className="w-4 h-4 animate-spin text-accent" />
+                    <span className="text-xs text-muted-foreground">Uploading catalog PDF...</span>
+                  </div>
+                ) : (
+                  <>
+                    <Paperclip className="w-5 h-5 text-muted-foreground mx-auto mb-1" />
+                    <p className="text-xs font-medium text-foreground">Click to upload product catalog PDF</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">PDF format, up to 10MB</p>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -359,7 +538,7 @@ export function OutreachSection() {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">From:</span>
                   <span className="text-foreground">
-                    {settings?.senderName || "Avinash Singh"} &lt;{settings?.senderEmail || "exportleads.demo@gmail.com"}&gt;
+                    {settings?.senderName || "Avinash Singh"} &lt;{gmailStatus?.email || settings?.senderEmail || "exportleads.demo@gmail.com"}&gt;
                   </span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-border">
@@ -387,9 +566,11 @@ export function OutreachSection() {
                 variant="outline"
                 size="sm"
                 onClick={handleSendTestEmail}
-                className="text-xs h-8"
+                disabled={isTesting}
+                className="text-xs h-8 gap-1.5"
               >
-                Send Test Email to Me
+                {isTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                <span>Send Test Email to Me</span>
               </Button>
             </div>
           </Card>
@@ -496,20 +677,33 @@ export function OutreachSection() {
           <div className="text-xs text-muted-foreground flex items-center gap-2">
             <Info className="w-4 h-4 text-accent" />
             <span>
-              Ready to send to <strong className="text-foreground">{Math.min(eligibleRecipients.length, safeguards.dailyCap)}</strong> qualified buyers today.
+              Ready to send to <strong className="text-foreground">{queueCount}</strong> qualified buyers today ({remainingBudget} daily allowance remaining).
             </span>
           </div>
 
           <Button
-            variant="secondary"
             size="lg"
+            disabled={isSending || queueCount === 0}
             onClick={() => {
-              toast.info("Outreach sending is reserved for a future release. No emails sent in this version.");
+              if (!gmailStatus?.connected && process.env.NODE_ENV !== "test") {
+                toast.error("Please connect your Gmail account before launching outreach.");
+                return;
+              }
+              setConfirmDialogOpen(true);
             }}
-            className="w-full sm:w-auto min-w-[200px] gap-2 font-semibold border border-border"
+            className="w-full sm:w-auto min-w-[220px] gap-2 font-semibold bg-accent text-accent-foreground hover:bg-accent/90"
           >
-            <Send className="w-4 h-4 text-muted-foreground" />
-            <span>Outreach Sending (Coming Soon)</span>
+            {isSending ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Dispatching Emails...</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                <span>Launch Outreach ({queueCount} Buyers)</span>
+              </>
+            )}
           </Button>
         </div>
       </Card>
@@ -522,11 +716,17 @@ export function OutreachSection() {
             <AlertDialogDescription>
               You are about to queue{" "}
               <strong className="text-foreground">
-                {Math.min(eligibleRecipients.length, safeguards.dailyCap)} personalized emails
+                {queueCount} personalized emails
               </strong>{" "}
-              with <strong>Singing-Bowls-Wholesale-Catalog-2026.pdf</strong> attached.
+              {attachment ? (
+                <>
+                  with <strong>{attachment.name}</strong> ({attachment.size}) attached.
+                </>
+              ) : (
+                "without any PDF attachment."
+              )}
               <br /><br />
-              All deliverability throttles ({safeguards.delayMin}-{safeguards.delayMax}s delay, daily cap of {safeguards.dailyCap}) will be automatically applied.
+              All deliverability throttles ({safeguards.delayMin}-{safeguards.delayMax}s delay, daily cap of {effectiveDailyCap}) will be automatically applied.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

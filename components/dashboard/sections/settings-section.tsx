@@ -32,13 +32,41 @@ import {
   useSettingsQuery,
   useUpdateSettingsMutation,
   useIntegrationsQuery,
+  useGmailStatusQuery,
+  useDisconnectGmailMutation,
 } from "@/lib/hooks/use-export-leads";
 import { toast } from "sonner";
 
 export function SettingsSection() {
   const { data: initialSettings } = useSettingsQuery();
   const { data: providers = [] } = useIntegrationsQuery();
+  const { data: gmailStatus, refetch: refetchGmailStatus } = useGmailStatusQuery();
+  const disconnectGmailMutation = useDisconnectGmailMutation();
   const updateSettingsMutation = useUpdateSettingsMutation();
+
+  React.useEffect(() => {
+    const handleMsg = (e: MessageEvent) => {
+      if (e.data?.type === "GMAIL_OAUTH_SUCCESS") {
+        refetchGmailStatus();
+        toast.success(`Gmail account connected: ${e.data.email || "Authorized"}`);
+      }
+    };
+    window.addEventListener("message", handleMsg);
+    return () => window.removeEventListener("message", handleMsg);
+  }, [refetchGmailStatus]);
+
+  const handleConnectGmail = () => {
+    window.open("/api/auth/gmail", "gmail-oauth", "width=520,height=640");
+  };
+
+  const handleDisconnectGmail = async () => {
+    try {
+      await disconnectGmailMutation.mutateAsync();
+      toast.success("Gmail account disconnected.");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to disconnect Gmail");
+    }
+  };
 
   const [profile, setProfile] = React.useState({
     companyName: "Aura Crafts Exports India Pvt. Ltd.",
@@ -375,21 +403,36 @@ export function SettingsSection() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-foreground text-xs">Gmail Workspace OAuth 2.0</span>
-                  <Badge variant="success">Active</Badge>
+                  <Badge variant={gmailStatus?.connected ? "success" : "outline"}>
+                    {gmailStatus?.connected ? "Connected" : "Not Connected"}
+                  </Badge>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleTestIntegration("Gmail OAuth")}
-                  className="h-6 text-[10px] gap-1"
-                >
-                  <Plug className="w-3 h-3" />
-                  <span>Verify Scope</span>
-                </Button>
+                {gmailStatus?.connected ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDisconnectGmail}
+                    className="h-6 text-[10px] gap-1 text-destructive hover:text-destructive"
+                  >
+                    <span>Disconnect</span>
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleConnectGmail}
+                    className="h-6 text-[10px] gap-1"
+                  >
+                    <Plug className="w-3 h-3" />
+                    <span>Connect Gmail</span>
+                  </Button>
+                )}
               </div>
-              <span className="font-mono text-xs text-accent">exportleads.demo@gmail.com</span>
+              <span className="font-mono text-xs text-accent">
+                {gmailStatus?.email || (gmailStatus?.connected ? "Authorized Account" : "Unconnected")}
+              </span>
               <p className="text-[11px] text-muted-foreground">
-                Authorized with Gmail API scopes (gmail.send, gmail.readonly). Stored tokens encrypted with AES-256-GCM.
+                Authorized with Gmail API scopes (gmail.send, userinfo.email). Stored tokens encrypted with AES-256-GCM.
               </p>
             </div>
 

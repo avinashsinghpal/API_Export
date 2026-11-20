@@ -232,6 +232,52 @@ export function useCampaignsQuery() {
   });
 }
 
+export function useCampaignSummaryQuery() {
+  return useQuery({
+    queryKey: ["campaigns-summary"],
+    queryFn: async () => {
+      const res = await fetch("/api/campaigns");
+      if (!res.ok) throw new Error("Failed to fetch campaigns summary");
+      const data = await res.json();
+      return {
+        campaigns: (data.campaigns || []) as Campaign[],
+        sentToday: (data.sentToday as number) || 0,
+        dailyCap: (data.dailyCap as number) || 40,
+      };
+    },
+  });
+}
+
+export function useGmailStatusQuery() {
+  return useQuery({
+    queryKey: ["gmail-status"],
+    queryFn: async () => {
+      const res = await fetch("/api/auth/gmail/status");
+      if (!res.ok) throw new Error("Failed to fetch Gmail status");
+      return (await res.json()) as {
+        connected: boolean;
+        email: string | null;
+        configured: boolean;
+      };
+    },
+  });
+}
+
+export function useDisconnectGmailMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/api/auth/gmail/status", { method: "DELETE" });
+      if (!res.ok) throw new Error("Failed to disconnect Gmail");
+      return await res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["gmail-status"] });
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+  });
+}
+
 export function useCreateCampaignMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -241,6 +287,7 @@ export function useCreateCampaignMutation() {
       country?: string;
       subject: string;
       bodyTemplate: string;
+      attachmentId?: string;
       leadIds?: string[];
       sendConfig?: Record<string, any>;
     }) => {
@@ -255,6 +302,7 @@ export function useCreateCampaignMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["campaigns"] });
+      queryClient.invalidateQueries({ queryKey: ["campaigns-summary"] });
       queryClient.invalidateQueries({ queryKey: ["leads"] });
       queryClient.invalidateQueries({ queryKey: ["reports-summary"] });
     },

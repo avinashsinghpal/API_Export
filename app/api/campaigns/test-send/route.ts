@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth";
 import { TestEmailSchema } from "@/lib/validations";
 import { leadsStore } from "@/lib/leads-store";
 import { buildRfc2822Message, sendGmailMessage } from "@/lib/gmail";
+import { resolveAttachment } from "@/lib/attachments";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,15 +12,19 @@ export async function POST(req: NextRequest) {
     const input = TestEmailSchema.parse(body);
     const settings = leadsStore.getSettings();
 
+    const attachment = input.attachmentId ? resolveAttachment(input.attachmentId) : null;
+
     const rawMime = await buildRfc2822Message({
       toEmail: input.recipientEmail,
       toName: "Exporter Reviewer",
       companyName: "Sample Retail Showroom LLC",
       product: "Singing Bowls",
       country: "United States",
-      state: "Texas",
+      state: undefined,
       subjectTemplate: input.subject,
       bodyTemplate: input.bodyTemplate,
+      attachmentPath: attachment?.filePath,
+      attachmentFilename: attachment?.filename || input.attachmentName,
       workspaceId: auth.workspaceId,
       senderName: settings.senderName,
       senderEmail: settings.senderEmail,
