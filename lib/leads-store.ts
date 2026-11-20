@@ -396,28 +396,30 @@ class LeadsDataStore {
     this.addActivityLog(workspaceId, "lead_updated", id, updates);
 
     // Persist to SQLite
-    prisma.lead.update({
-      where: { id },
-      data: {
-        company: updated.company,
-        website: updated.website,
-        domain: updated.domain,
-        contactName: updated.contactName,
-        email: updated.email,
-        phone: updated.phone,
-        city: updated.city,
-        state: updated.state,
-        buyerType: updated.buyerType,
-        emailStatus: updated.emailStatus,
-        emailValid: updated.emailValid,
-        emailValidationReason: updated.emailValidationReason,
-        aiClass: updated.aiClass,
-        aiConfidence: updated.aiConfidence,
-        aiReasoning: updated.aiReasoning,
-        called: updated.called,
-        callNotes: updated.callNotes,
-      },
-    }).catch(() => {});
+    if (process.env.DATABASE_URL) {
+      prisma.lead.update({
+        where: { id },
+        data: {
+          company: updated.company,
+          website: updated.website,
+          domain: updated.domain,
+          contactName: updated.contactName,
+          email: updated.email,
+          phone: updated.phone,
+          city: updated.city,
+          state: updated.state,
+          buyerType: updated.buyerType,
+          emailStatus: updated.emailStatus,
+          emailValid: updated.emailValid,
+          emailValidationReason: updated.emailValidationReason,
+          aiClass: updated.aiClass,
+          aiConfidence: updated.aiConfidence,
+          aiReasoning: updated.aiReasoning,
+          called: updated.called,
+          callNotes: updated.callNotes,
+        },
+      }).catch(() => {});
+    }
 
     return updated;
   }
