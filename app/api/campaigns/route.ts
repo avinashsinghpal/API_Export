@@ -7,6 +7,7 @@ import { logger } from "@/lib/logger";
 import { getSmtpStatus, EmailNotConfiguredError } from "@/lib/smtp";
 import { getDailySendBudget } from "@/lib/smtp-budget";
 import { campaignRunner } from "@/lib/campaign-runner";
+import { validateSenderIdentity } from "@/lib/sender-guard";
 
 export async function GET(req: NextRequest) {
   try {
@@ -42,6 +43,20 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    if (!smtpStatus.dryRun) {
+      const settings = leadsStore.getSettings();
+      const compliance = validateSenderIdentity(settings);
+      if (!compliance.valid) {
+        return NextResponse.json(
+          {
+            error: `Sender Compliance Guard: ${compliance.errors.join(" ")}`,
+            complianceErrors: compliance.errors,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const budget = await getDailySendBudget(auth.workspaceId);

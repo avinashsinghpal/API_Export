@@ -35,6 +35,7 @@ import {
   useGmailStatusQuery,
   useDisconnectGmailMutation,
 } from "@/lib/hooks/use-export-leads";
+import { validateSenderIdentity } from "@/lib/sender-guard";
 import { toast } from "sonner";
 
 export function SettingsSection() {
@@ -78,17 +79,66 @@ export function SettingsSection() {
   });
 
   const [settingsForm, setSettingsForm] = React.useState({
-    senderName: "Avinash Singh | Aura Crafts Exports",
-    senderEmail: "exportleads.demo@gmail.com",
-    senderAddress: "Plot 42, Export Promotion Zone, Moradabad, UP, India - 244001",
+    senderName: "",
+    senderEmail: "",
+    senderAddress: "",
     dailyCap: 40,
     minDelaySeconds: 60,
     maxDelaySeconds: 180,
     warmUpMode: true,
     autoStopOnBounce: true,
     bounceThresholdPct: 5.0,
-    emailSignature: `Avinash Singh\nHead of Global Trade | Aura Crafts Exports, India\nDirect / WhatsApp: +91 98110 23456\nWeb: https://auracraftsexports.com\nSpecialized in Handcrafted 7-Chakra Singing Bowls & Artisan Metal Decor`,
+    emailSignature: "",
   });
+
+  const [suppressions, setSuppressions] = React.useState<any[]>([]);
+  const [suppressionInput, setSuppressionInput] = React.useState("");
+  const [isSubmittingSuppression, setIsSubmittingSuppression] = React.useState(false);
+
+  const fetchSuppressions = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/suppressions");
+      if (res.ok) {
+        const data = await res.json();
+        setSuppressions(data.suppressions || []);
+      }
+    } catch {}
+  }, []);
+
+  React.useEffect(() => {
+    fetchSuppressions();
+  }, [fetchSuppressions]);
+
+  const handleAddSuppressions = async () => {
+    if (!suppressionInput.trim()) return;
+    setIsSubmittingSuppression(true);
+    try {
+      const res = await fetch("/api/suppressions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: suppressionInput, reason: "manual" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      toast.success(data.message || "Added to suppression list.");
+      setSuppressionInput("");
+      fetchSuppressions();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to add suppressions");
+    } finally {
+      setIsSubmittingSuppression(false);
+    }
+  };
+
+  const handleDeleteSuppression = async (id: string) => {
+    try {
+      const res = await fetch(`/api/suppressions/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        toast.info("Removed from suppression list.");
+        fetchSuppressions();
+      }
+    } catch {}
+  };
 
   React.useEffect(() => {
     if (initialSettings) {
@@ -203,10 +253,11 @@ export function SettingsSection() {
       </div>
 
       <Tabs defaultValue="profile" className="w-full">
-        <TabsList className="grid grid-cols-3 sm:grid-cols-6 h-auto p-1 bg-secondary/60">
+        <TabsList className="grid grid-cols-3 sm:grid-cols-7 h-auto p-1 bg-secondary/60">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="integrations">Integrations</TabsTrigger>
           <TabsTrigger value="email">Email Defaults</TabsTrigger>
+          <TabsTrigger value="suppressions">Suppressions</TabsTrigger>
           <TabsTrigger value="rules">Data Rules</TabsTrigger>
           <TabsTrigger value="privacy">Data &amp; Privacy</TabsTrigger>
           <TabsTrigger value="danger">Danger Zone</TabsTrigger>
@@ -480,6 +531,23 @@ export function SettingsSection() {
             </CardHeader>
 
             <div className="space-y-3 text-xs">
+              {!validateSenderIdentity(settingsForm).valid && (
+                <div className="p-3.5 rounded-lg bg-warning/10 border border-warning/30 text-xs space-y-1.5">
+                  <div className="flex items-center gap-2 font-semibold text-warning">
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>CAN-SPAM &amp; Sender Identity Action Required</span>
+                  </div>
+                  <p className="text-muted-foreground">
+                    Real email sending is blocked until you configure your real business details (not the demo values):
+                  </p>
+                  <ul className="list-disc pl-5 text-muted-foreground space-y-0.5 font-mono text-[11px]">
+                    {validateSenderIdentity(settingsForm).errors.map((e, idx) => (
+                      <li key={idx}>{e}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <label className="font-semibold text-muted-foreground">Sender Display Name</label>
                 <Input
@@ -515,6 +583,92 @@ export function SettingsSection() {
                   className="font-mono text-xs"
                 />
               </div>
+            </div>
+          </Card>
+        </TabsContent>
+
+        {/* Tab: Suppressions */}
+        <TabsContent value="suppressions" className="space-y-4">
+          <Card className="space-y-4">
+            <CardHeader className="p-0">
+              <CardTitle className="text-sm">Suppression &amp; Opt-Out List</CardTitle>
+              <CardDescription>
+                Addresses and domains completely excluded from all discovery outreach campaigns
+              </CardDescription>
+            </CardHeader>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-semibold text-muted-foreground">Add Suppressed Emails / Domains (Bulk Paste)</label>
+                <Textarea
+                  placeholder={`optout@buyer.com\ncompetitor.com\nbounced@domain.org`}
+                  value={suppressionInput}
+                  onChange={(e) => setSuppressionInput(e.target.value)}
+                  rows={4}
+                  className="font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Paste emails or root domains (one per line or separated by commas). Suppressed domains block any recipient at that domain.
+                </p>
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isSubmittingSuppression || !suppressionInput.trim()}
+                onClick={handleAddSuppressions}
+                className="text-xs h-7"
+              >
+                {isSubmittingSuppression ? "Adding..." : "Add to Suppression List"}
+              </Button>
+            </div>
+
+            <div className="pt-2 border-t border-border">
+              <p className="font-semibold text-xs text-foreground mb-2">
+                Active Suppressions ({suppressions.length})
+              </p>
+
+              {suppressions.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-2">No addresses currently suppressed.</p>
+              ) : (
+                <div className="border border-border rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-secondary/60 text-muted-foreground font-semibold border-b border-border">
+                      <tr>
+                        <th className="p-2">Target</th>
+                        <th className="p-2">Reason</th>
+                        <th className="p-2">Added</th>
+                        <th className="p-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {suppressions.map((s) => (
+                        <tr key={s.id} className="hover:bg-secondary/30">
+                          <td className="p-2 font-mono text-foreground">{s.emailOrDomain}</td>
+                          <td className="p-2">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] uppercase font-mono font-bold bg-secondary text-muted-foreground">
+                              {s.reason}
+                            </span>
+                          </td>
+                          <td className="p-2 text-muted-foreground text-[11px]">
+                            {new Date(s.createdAt).toLocaleDateString()}
+                          </td>
+                          <td className="p-2 text-right">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDeleteSuppression(s.id)}
+                              className="h-6 px-2 text-destructive hover:text-destructive text-[11px]"
+                            >
+                              Remove
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </Card>
         </TabsContent>

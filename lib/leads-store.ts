@@ -116,16 +116,16 @@ class LeadsDataStore {
   private credentials: Map<string, { apiKey?: string; apiSecret?: string; isActive: boolean; budget: number }> = new Map();
   private activityLogs: StoredActivityLog[] = [];
   private settings: WorkspaceSettings = {
-    senderName: "Avinash Singh | Aura Crafts Exports",
-    senderEmail: "exportleads.demo@gmail.com",
-    senderAddress: "Plot 42, Export Promotion Zone, Moradabad, UP, India - 244001",
+    senderName: process.env.EXPORTER_NAME || "",
+    senderEmail: process.env.EXPORTER_EMAIL || "",
+    senderAddress: process.env.EXPORTER_ADDRESS || "",
     dailyCap: 40,
     minDelaySeconds: 60,
     maxDelaySeconds: 180,
     warmUpMode: true,
     autoStopOnBounce: true,
     bounceThresholdPct: 5.0,
-    emailSignature: `Avinash Singh\nHead of Global Trade | Aura Crafts Exports, India\nDirect / WhatsApp: +91 98110 23456\nWeb: https://auracraftsexports.com\nSpecialized in Handcrafted 7-Chakra Singing Bowls & Artisan Metal Decor`,
+    emailSignature: "",
   };
 
   private duplicatesBlockedCounter = 0;
@@ -557,32 +557,57 @@ class LeadsDataStore {
   // Suppressions
   public isSuppressed(workspaceId: string, email: string): boolean {
     const norm = normalizeEmail(email);
+    const domain = email.includes("@") ? email.split("@")[1].toLowerCase() : "";
     for (const supp of this.suppressions.values()) {
-      if (supp.workspaceId === workspaceId && supp.emailLower === norm) {
-        return true;
+      if (supp.workspaceId === workspaceId) {
+        if (supp.emailLower === norm || (domain && supp.domain === domain) || (domain && supp.emailLower === domain)) {
+          return true;
+        }
       }
     }
     return false;
   }
 
-  public addSuppression(workspaceId: string, email: string, reason: StoredSuppression["reason"]): void {
-    const norm = normalizeEmail(email);
-    const id = `supp-${Date.now()}`;
-    this.suppressions.set(id, {
+  public listSuppressions(workspaceId: string): StoredSuppression[] {
+    return Array.from(this.suppressions.values()).filter((s) => s.workspaceId === workspaceId);
+  }
+
+  public addSuppression(workspaceId: string, emailOrDomain: string, reason: StoredSuppression["reason"] = "manual"): StoredSuppression {
+    const norm = emailOrDomain.trim().toLowerCase();
+    const isDomain = !norm.includes("@");
+    const id = `supp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newSupp: StoredSuppression = {
       id,
       workspaceId,
-      emailLower: norm,
+      emailLower: isDomain ? norm : normalizeEmail(norm),
+      domain: isDomain ? norm : (norm.includes("@") ? norm.split("@")[1] : undefined),
       reason,
       createdAt: new Date().toISOString(),
-    });
+    };
+    this.suppressions.set(id, newSupp);
 
     // Mark existing lead as optedOut
     for (const lead of this.leads.values()) {
-      if (lead.workspaceId === workspaceId && lead.emailLower === norm) {
-        lead.optedOut = true;
-        this.leads.set(lead.id, lead);
+      if (lead.workspaceId === workspaceId) {
+        if (lead.emailLower === newSupp.emailLower || (isDomain && lead.domain === norm)) {
+          lead.optedOut = true;
+          this.leads.set(lead.id, lead);
+        }
       }
     }
+
+    return newSupp;
+  }
+
+  public removeSuppression(workspaceId: string, idOrIdentifier: string): boolean {
+    const target = idOrIdentifier.trim().toLowerCase();
+    for (const [key, supp] of this.suppressions.entries()) {
+      if (supp.workspaceId === workspaceId && (supp.id === idOrIdentifier || supp.emailLower === target || supp.domain === target)) {
+        this.suppressions.delete(key);
+        return true;
+      }
+    }
+    return false;
   }
 
   // Activity logs
