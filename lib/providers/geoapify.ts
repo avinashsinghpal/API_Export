@@ -4,11 +4,16 @@ import { logger } from "../logger";
 import { getCachedQuery, setCachedQuery } from "../query-cache";
 import { prisma } from "../db";
 import { getBuyerTypeConfig, MAX_KEYWORDS_PER_BUYER_TYPE } from "../buyer-type-map";
-import { incrementGeoapifyUsage } from "../geoapify-quota";
+import { incrementGeoapifyUsage, checkGeoapifyBudget } from "../geoapify-quota";
 
 const GEOCODE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const RATE_LIMIT_DELAY_MS = 220; // safe rate limiter for 5 req/s max
 const MAX_RETRIES = 3;
+const MAX_PAGES = 3;
+const PAGE_SIZE = 50;
+
+// Off-target commercial categories & keywords to filter out locally
+const OFF_TARGET_REGEX = /\b(gas station|fuel|convenience store|pharmacy|cvs|walgreens|mcdonald|subway|burger king|auto repair|car wash|tire)\b/i;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -195,27 +200,39 @@ export class GeoapifyProvider implements DiscoveryProvider {
     let totalYielded = 0;
     const seenPlaceIds = new Set<string>();
 
-    // 3. For each buyer type, query Geoapify Places
+    // 3. For each buyer type, query Geoapify Places with pagination & local keyword matching
     for (const buyerType of buyerTypes) {
       if (totalYielded >= maxLeads) break;
 
       const mapping = getBuyerTypeConfig(buyerType);
       const categoriesParam = mapping.categories.join(",");
-      const keywordsToTry = mapping.nameKeywords.slice(0, MAX_KEYWORDS_PER_BUYER_TYPE);
+      const nameKeywords = mapping.nameKeywords || [];
 
-      // If no name keywords, run one request with just categories
-      const queries = keywordsToTry.length > 0 ? keywordsToTry : [undefined];
-
-      for (const keyword of queries) {
+      // Up to MAX_PAGES pagination per buyer type, capped by daily budget
+      for (let page = 0; page < MAX_PAGES; page++) {
         if (totalYielded >= maxLeads) break;
 
-        const limit = Math.min(maxLeads - totalYielded, 100);
+        const budgetCheck = await checkGeoapifyBudget(1);
+        if (!budgetCheck.allowed) {
+          logger.warn({ message: budgetCheck.message, provider: this.id }, "Geoapify daily budget reached, stopping pagination");
+          break;
+        }
+
+        const offset = page * PAGE_SIZE;
+        const limit = Math.min(PAGE_SIZE, maxLeads - totalYielded);
+
         let placesUrl = `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(
           categoriesParam
-        )}&filter=${encodeURIComponent(spatialFilter)}&limit=${limit}&apiKey=${apiKey}`;
+        )}&filter=${encodeURIComponent(spatialFilter)}&limit=${limit}&offset=${offset}&apiKey=${apiKey}`;
 
-        if (keyword) {
-          placesUrl += `&name=${encodeURIComponent(keyword)}`;
+        // Broader categories with radius/proximity around centroid
+        if (typeof geocode.lon === "number" && typeof geocode.lat === "number") {
+          placesUrl += `&bias=proximity:${geocode.lon},${geocode.lat}`;
+        }
+
+        // Strict name filter is OFF by default. Only include if explicitly requested:
+        if ((input as any).strictNameFilter && nameKeywords.length > 0) {
+          placesUrl += `&name=${encodeURIComponent(nameKeywords[0])}`;
         }
 
         let response: Response;
@@ -227,17 +244,20 @@ export class GeoapifyProvider implements DiscoveryProvider {
           if (err.message && err.message.includes("auth error")) {
             throw err;
           }
-          continue;
+          break;
         }
 
         if (!response.ok) {
           const errBody = await response.text().catch(() => "");
           logger.warn({ status: response.status, body: errBody.slice(0, 150) }, "Geoapify places request returned non-OK status");
-          continue;
+          break;
         }
 
         const data = await response.json();
         const features = data.features || [];
+        if (features.length === 0) {
+          break;
+        }
 
         for (const feat of features) {
           const props = feat.properties || {};
@@ -253,6 +273,21 @@ export class GeoapifyProvider implements DiscoveryProvider {
           const companyName = props.name;
           if (!companyName || !companyName.trim()) {
             continue;
+          }
+
+          // Local keyword and off-target filter: filters out off-target shops
+          const fullText = `${companyName} ${props.categories?.join(" ") || ""} ${props.datasource?.raw?.description || ""} ${props.datasource?.raw?.shop || ""}`;
+          if (OFF_TARGET_REGEX.test(fullText)) {
+            continue;
+          }
+
+          // If strict name filter was explicitly enabled, require keyword match
+          if ((input as any).strictNameFilter && nameKeywords.length > 0) {
+            const lowerText = fullText.toLowerCase();
+            const keywordMatch = nameKeywords.some((kw) => lowerText.includes(kw.toLowerCase()));
+            if (!keywordMatch) {
+              continue;
+            }
           }
 
           const raw = props.datasource?.raw || {};

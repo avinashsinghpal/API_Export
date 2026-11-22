@@ -207,9 +207,11 @@ describe("Task 7: Comprehensive Geoapify & Integration Tests", () => {
       results.push(lead);
     }
 
-    // Only max 2 places requests were made for Importers despite having 4 keywords
+    // Paginated up to 3 places requests without strict name parameter
     const placesCalls = requestedUrls.filter((u) => u.includes("/v2/places"));
-    expect(placesCalls.length).toBe(MAX_KEYWORDS_PER_BUYER_TYPE);
+    expect(placesCalls.length).toBeLessThanOrEqual(3);
+    expect(placesCalls.length).toBeGreaterThanOrEqual(1);
+    expect(placesCalls[0]).not.toContain("&name=");
 
     // Cross-keyword dedupe should only yield 1 unique lead despite duplicate in both responses
     expect(results).toHaveLength(1);

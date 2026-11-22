@@ -39,7 +39,7 @@ describe("Geoapify Credit Budgeting (Task 4)", () => {
   it("computes accurate request estimate for single city and uncached geocodes", async () => {
     const input = {
       product: "Singing Bowls",
-      city: "Portland",
+      city: `Portland-${Date.now()}`,
       state: "Oregon",
       country: "United States",
       buyerTypes: ["Wholesalers", "Showrooms"],
