@@ -44,9 +44,25 @@ Open your browser to: **[http://localhost:3000](http://localhost:3000)**
 
 ## 2. API Keys & Discovery Provider Setup
 
-ExportLeads runs in **Local Demo Mode** out of the box using realistic pre-seeded US buyer directory data. To execute live searches against real US businesses, configure one or both discovery providers:
+ExportLeads provides three discovery providers, prioritized to keep sourcing 100% free with no unexpected costs:
 
-### 2.1 Free Discovery with Geoapify (OpenStreetMap) — Recommended & Free
+### 2.1 Free Discovery with Overture Maps Places (DuckDB GeoParquet) — 100% Free, No API Key
+Overture Maps is an open-map data foundation backed by Amazon, Meta, Microsoft, and TomTom:
+- **No API Key & No Sign-up Required:** Reads public GeoParquet files hosted in anonymous AWS S3 (`s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*`) using `@duckdb/node-api`.
+- **DuckDB Spatial Pushdown:** Queries filter directly on the `bbox` struct column (`bbox.xmin`, `bbox.xmax`, `bbox.ymin`, `bbox.ymax`) so DuckDB reads only the exact Parquet row groups for the target radius (~5-25 km), preventing massive data downloads.
+- **Worker Thread Execution:** DuckDB queries run off the Next.js request thread in a dedicated Node.js worker (`lib/overture-worker.mjs`) configured with 4 threads, 2GB memory cap, and a 120-second timeout.
+- **30-Day Query Cache:** Completed spatial searches are saved in `data/query-cache.json` for 30 days, delivering instant 0ms responses on repeat searches.
+- **Release Cadence & Schema v2.0.0:** Releases are monthly. The engine queries the Overture STAC catalog daily for the newest release and falls back to `OVERTURE_RELEASE="2026-11-18.0"`. Schema v2.0 uses `taxonomy.primary`, `taxonomy.hierarchy`, and `basic_category`.
+- **Pipeline Funnel Visibility:** Built-in 6-stage pipeline funnel (`rawDiscovered` &rarr; `matchedBuyerType` &rarr; `missingContact` &rarr; `deduplicated` &rarr; `hygieneFiltered` &rarr; `saved`) shows exporters exactly where places are discovered, filtered, or merged.
+- **Attribution & License:**
+  > Places data © Overture Maps Foundation contributors, licensed under CDLA Permissive 2.0.
+- **Live Smoke Test:**
+  Verify DuckDB and S3 connectivity with:
+  ```bash
+  node scripts/overture-smoke.mjs
+  ```
+
+### 2.2 Free Discovery with Geoapify (OpenStreetMap) — Free Tier (3,000 credits/day)
 ExportLeads supports free B2B discovery powered by OpenStreetMap via the Geoapify Places API:
 1. Sign up for a free Geoapify account at [https://myprojects.geoapify.com/](https://myprojects.geoapify.com/) (no credit card required).
 2. Create a project and copy your API key.
