@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "node --max-http-header-size=32768 node_modules/.bin/next dev",
+    "dev": "node --max-http-header-size=65536 ./node_modules/next/dist/bin/next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -15,6 +15,7 @@
     "db:seed": "node scripts/seed.mjs"
   },
   "dependencies": {
+    "@duckdb/node-api": "^2.0.0-r.1",
     "@google/generative-ai": "^0.24.0",
     "@prisma/client": "^6.4.1",
     "@radix-ui/react-alert-dialog": "^1.1.6",

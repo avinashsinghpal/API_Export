@@ -19,6 +19,7 @@ export const LeadSourceEnum = z.enum([
   "GOOGLE",
   "GOOGLE_PLACES",
   "GEOAPIFY",
+  "OVERTURE",
   "DIRECTORY",
   "WEBSITE",
   "LINKEDIN",
@@ -86,6 +87,10 @@ export const RawLeadSchema = z.object({
   lat: z.number().optional(),
   lng: z.number().optional(),
   needsWebsiteResearch: z.boolean().optional(),
+  notes: z.string().optional(),
+  overtureConfidence: z.number().optional(),
+  basicCategory: z.string().optional(),
+  taxonomyPrimary: z.string().optional(),
 });
 
 export type RawLead = z.infer<typeof RawLeadSchema>;

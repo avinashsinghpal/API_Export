@@ -2,52 +2,88 @@ export interface BuyerTypeConfig {
   categories: string[];
   nameKeywords: string[];
   maxRequests?: number;
+  overtureTaxonomies?: string[];
+  overtureBasicCategories?: string[];
+  nameRegex?: string;
 }
 
 export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
   "Importers": {
     categories: ["commercial.wholesale"],
     nameKeywords: ["import", "wholesale", "trading", "distribut"],
+    overtureTaxonomies: ["importer", "import_export_service", "wholesaler"],
+    overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
+    nameRegex: "(?i)(import|trading|international|consignee)",
   },
   "Wholesalers": {
     categories: ["commercial.wholesale"],
     nameKeywords: ["wholesale", "import", "trading"],
+    overtureTaxonomies: ["wholesaler", "furniture_wholesaler", "supplier_or_distributor"],
+    overtureBasicCategories: ["wholesaler", "supplier_or_distributor"],
+    nameRegex: "(?i)(wholesale|distributor|trading|supply|b2b)",
   },
   "Retailers": {
     categories: ["commercial"],
     nameKeywords: ["retail", "gift", "boutique"],
+    overtureTaxonomies: ["specialty_store", "gift_shop", "home_decor_store"],
+    overtureBasicCategories: ["specialty_store"],
+    nameRegex: "(?i)(boutique|retail|shop|market|store)",
   },
   "Wellness Stores": {
     categories: ["healthcare.alternative", "sport.fitness"],
     nameKeywords: ["wellness", "healing", "holistic", "sound", "spa"],
+    overtureTaxonomies: ["wellness_service", "health_and_wellness_club", "spiritual_items_store"],
+    overtureBasicCategories: ["wellness_service"],
+    nameRegex: "(?i)(wellness|holistic|sound healing|reiki|spa|therapy)",
   },
   "Distributors": {
     categories: ["commercial.wholesale"],
     nameKeywords: ["distribut", "trading", "supply"],
+    overtureTaxonomies: ["supplier_or_distributor", "wholesaler", "import_export_service"],
+    overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
+    nameRegex: "(?i)(distribut|supply|trading|logistics|depot)",
   },
   "Showrooms": {
     categories: ["commercial.interior_decoration", "commercial.houseware", "commercial.furniture"],
     nameKeywords: ["showroom", "decor", "home goods"],
+    overtureTaxonomies: ["home_decor_store", "furniture_store", "furniture_accessory_store"],
+    overtureBasicCategories: ["furniture_store", "specialty_store"],
+    nameRegex: "(?i)(showroom|design studio|home goods|gallery|interior)",
   },
   "Yoga Studios": {
     categories: ["sport.fitness"],
     nameKeywords: ["yoga", "meditation"],
+    overtureTaxonomies: ["yoga_studio", "meditation_center"],
+    overtureBasicCategories: ["wellness_service"],
+    nameRegex: "(?i)(yoga|meditation|prana|zen|mindful)",
   },
   "Metaphysical Shops": {
     categories: ["commercial.gift_and_souvenir", "commercial"],
     nameKeywords: ["crystal", "metaphysical", "spiritual", "new age", "healing"],
+    overtureTaxonomies: ["religious_and_spiritual_goods_store", "spiritual_items_store", "gift_shop"],
+    overtureBasicCategories: ["specialty_store", "gift_shop"],
+    nameRegex: "(?i)(crystal|metaphysical|spiritual|tarot|new age|chakra|esoteric)",
   },
   "Gift Shops": {
     categories: ["commercial.gift_and_souvenir"],
     nameKeywords: ["gift", "souvenir", "novelty"],
+    overtureTaxonomies: ["gift_shop", "flowers_and_gifts_store", "souvenir_store", "corporate_gift_supplier"],
+    overtureBasicCategories: ["gift_shop", "flowers_and_gifts_store"],
+    nameRegex: "(?i)(gift|souvenir|novelty|present|curio|craft)",
   },
   "Himalayan Import Stores": {
     categories: ["commercial"],
     nameKeywords: ["himalayan", "tibetan", "nepal"],
+    overtureTaxonomies: ["specialty_store", "gift_shop", "importer"],
+    overtureBasicCategories: ["specialty_store", "supplier_or_distributor"],
+    nameRegex: "(?i)(himalayan|tibetan|nepal|singing bowl|buddhist|ethnic)",
   },
   "Home Decor Shops": {
     categories: ["commercial.interior_decoration", "commercial.houseware"],
     nameKeywords: ["decor", "home goods", "interior"],
+    overtureTaxonomies: ["home_decor_store", "furniture_accessory_store", "b2b_furniture_and_housewares"],
+    overtureBasicCategories: ["furniture_store", "specialty_store"],
+    nameRegex: "(?i)(decor|home goods|interior|furnishing|handicraft|acoustic)",
   },
 };
 
@@ -103,4 +139,30 @@ export function getBuyerTypeConfig(
     nameKeywords: [normalized],
     maxRequests: MAX_KEYWORDS_PER_BUYER_TYPE,
   };
+}
+
+export function getOvertureBuyerTypeConfig(buyerType: string): {
+  taxonomies: string[];
+  basicCategories: string[];
+  nameRegex: string;
+} {
+  const config = getBuyerTypeConfig(buyerType);
+  return {
+    taxonomies: config.overtureTaxonomies || ["specialty_store", "wholesaler"],
+    basicCategories: config.overtureBasicCategories || ["specialty_store", "wholesaler"],
+    nameRegex: config.nameRegex || "(?i)(store|shop|wholesale|trading)",
+  };
+}
+
+export function getAllConfiguredOvertureTaxonomies(): string[] {
+  const all = new Set<string>();
+  for (const config of Object.values(DEFAULT_BUYER_TYPE_MAP)) {
+    if (config.overtureTaxonomies) {
+      config.overtureTaxonomies.forEach((t) => all.add(t));
+    }
+    if (config.overtureBasicCategories) {
+      config.overtureBasicCategories.forEach((b) => all.add(b));
+    }
+  }
+  return Array.from(all);
 }
