@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/discovery/runs/route";
 import { NextRequest } from "next/server";
+import { requireAuth } from "@/lib/auth";
 
 vi.mock("@/lib/auth", () => ({
   requireAuth: vi.fn().mockResolvedValue({ workspaceId: "ws-test", userId: "u-1" }),
@@ -10,7 +11,7 @@ describe("Discovery Run Route (Task 3)", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
-    vi.restoreAllMocks();
+    (requireAuth as any).mockResolvedValue({ workspaceId: "ws-test", userId: "u-1" });
     process.env = { ...originalEnv };
   });
 

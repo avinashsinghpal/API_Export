@@ -156,6 +156,9 @@ export function useRunDiscoveryMutation() {
       buyerTypes?: string[];
       providers?: string[];
       resultCap?: number;
+      radiusKm?: number;
+      excludeBrands?: boolean;
+      keepNoContact?: boolean;
     }) => {
       const res = await fetch("/api/discovery/runs", {
         method: "POST",

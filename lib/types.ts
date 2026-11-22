@@ -52,6 +52,21 @@ export interface Lead {
   needsWebsiteResearch?: boolean;
 }
 
+export interface DiscoveryFunnelStats {
+  rawDiscovered: Record<string, number>;
+  totalRaw: number;
+  matchedBuyerType: number;
+  missingContact: number;
+  deduplicated: number;
+  hygieneFiltered: {
+    total: number;
+    disposable?: number;
+    syntax?: number;
+    mxFail?: number;
+  };
+  saved: number;
+}
+
 export interface DiscoveryRun {
   id: string;
   product: string;
@@ -64,6 +79,7 @@ export interface DiscoveryRun {
   duplicatesBlocked: number;
   status: "completed" | "running" | "failed";
   date: string;
+  funnel?: DiscoveryFunnelStats;
 }
 
 export interface Campaign {

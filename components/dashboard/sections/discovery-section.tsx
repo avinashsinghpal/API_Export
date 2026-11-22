@@ -11,7 +11,11 @@ import {
   ChevronRight,
   ShieldAlert,
   Coins,
+  Clock,
+  Layers,
+  Filter,
 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,11 +57,15 @@ export function DiscoverySection() {
   const [citiesText, setCitiesText] = React.useState("");
   const [resultCap, setResultCap] = React.useState(60);
 
-  // Providers selector ("geoapify" | "google_places" | "both")
-  const [providerMode, setProviderMode] = React.useState<"geoapify" | "google_places" | "both">("geoapify");
+  // Providers selector & Overture configuration
+  const [selectedProviders, setSelectedProviders] = React.useState<string[]>(["overture"]);
+  const [radiusKm, setRadiusKm] = React.useState(25);
+  const [excludeBrands, setExcludeBrands] = React.useState(true);
+  const [keepNoContact, setKeepNoContact] = React.useState(false);
   const [budgetStatus, setBudgetStatus] = React.useState<{
     geoapify?: { limit: number; used: number; remaining: number; configured: boolean };
     google_places?: { limit: number; remaining: number; configured: boolean };
+    overture?: { configured: boolean; free: boolean };
   }>({});
 
   React.useEffect(() => {
@@ -66,15 +74,20 @@ export function DiscoverySection() {
       .then((data) => {
         if (data) {
           setBudgetStatus(data);
-          if (data.geoapify?.configured) {
-            setProviderMode("geoapify");
-          } else if (data.google_places?.configured) {
-            setProviderMode("google_places");
-          }
         }
       })
       .catch(() => {});
   }, []);
+
+  const toggleProvider = (pId: string) => {
+    if (selectedProviders.includes(pId)) {
+      if (selectedProviders.length > 1) {
+        setSelectedProviders(selectedProviders.filter((p) => p !== pId));
+      }
+    } else {
+      setSelectedProviders([...selectedProviders, pId]);
+    }
+  };
 
   // Buyer types multi-select chips
   const [buyerTypes, setBuyerTypes] = React.useState<string[]>([
@@ -142,10 +155,7 @@ export function DiscoverySection() {
     setProgress(5);
     setLogs([`[0.0s] Initializing discovery pipeline for '${product}' across ${parsedCities.length} location(s)...`]);
 
-    const activeProviders =
-      providerMode === "both"
-        ? ["geoapify", "google_places"]
-        : [providerMode];
+    const activeProviders = selectedProviders;
 
     try {
       // Connect to SSE stream
@@ -175,6 +185,9 @@ export function DiscoverySection() {
         buyerTypes,
         providers: activeProviders,
         resultCap,
+        radiusKm,
+        excludeBrands,
+        keepNoContact,
       });
 
       eventSource.close();
@@ -365,10 +378,10 @@ export function DiscoverySection() {
                 <div className="flex items-center justify-between">
                   <div>
                     <label className="text-xs font-semibold text-muted-foreground block">
-                      Discovery Source Engine
+                      Discovery Source Engines (Multi-Select)
                     </label>
                     <p className="text-[11px] text-muted-foreground">
-                      Choose free OpenStreetMap discovery or Google Places
+                      Combine free Overture Maps, Geoapify (OSM), or Google Places
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -385,27 +398,63 @@ export function DiscoverySection() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* Geoapify (free) */}
+                  {/* Overture Maps (free, no key needed) */}
+                  <div
+                    onClick={() => toggleProvider("overture")}
+                    className={`p-3 rounded-lg border transition-all cursor-pointer relative ${
+                      selectedProviders.includes("overture")
+                        ? "border-accent bg-accent/10"
+                        : "border-border bg-secondary/40 hover:bg-secondary/70"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          checked={selectedProviders.includes("overture")}
+                          onCheckedChange={() => toggleProvider("overture")}
+                        />
+                        <span className="text-xs font-bold text-foreground">Overture Maps</span>
+                      </div>
+                      <Badge variant="success" className="text-[10px]">100% Free</Badge>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground pl-6">
+                      S3 GeoParquet • No API Key Needed
+                    </p>
+                    <p className="text-[10px] text-accent mt-1 pl-6 font-mono">
+                      DuckDB direct spatial scan
+                    </p>
+                  </div>
+
+                  {/* Geoapify (free tier) */}
                   <div
                     onClick={() => {
-                      if (budgetStatus.geoapify?.configured) setProviderMode("geoapify");
+                      if (budgetStatus.geoapify?.configured) toggleProvider("geoapify");
                     }}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
-                      providerMode === "geoapify"
+                    className={`p-3 rounded-lg border transition-all cursor-pointer relative ${
+                      selectedProviders.includes("geoapify")
                         ? "border-accent bg-accent/10"
                         : "border-border bg-secondary/40 hover:bg-secondary/70"
                     } ${!budgetStatus.geoapify?.configured ? "opacity-60 cursor-not-allowed" : ""}`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-foreground">Geoapify (free)</span>
-                      <Badge variant="success" className="text-[10px]">Free Tier</Badge>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          checked={selectedProviders.includes("geoapify")}
+                          disabled={!budgetStatus.geoapify?.configured}
+                          onCheckedChange={() => {
+                            if (budgetStatus.geoapify?.configured) toggleProvider("geoapify");
+                          }}
+                        />
+                        <span className="text-xs font-bold text-foreground">Geoapify (OSM)</span>
+                      </div>
+                      <Badge variant="outline" className="text-[10px]">Free Tier</Badge>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      OpenStreetMap Data • 3,000 credits/day
+                    <p className="text-[10px] text-muted-foreground pl-6">
+                      OpenStreetMap Data • 3,000/day
                     </p>
                     {!budgetStatus.geoapify?.configured && (
-                      <p className="text-[10px] text-destructive mt-1 font-mono">
-                        Add GEOAPIFY_API_KEY in .env.local
+                      <p className="text-[10px] text-destructive mt-1 pl-6 font-mono">
+                        Add GEOAPIFY_API_KEY
                       </p>
                     )}
                   </div>
@@ -413,59 +462,81 @@ export function DiscoverySection() {
                   {/* Google Places */}
                   <div
                     onClick={() => {
-                      if (budgetStatus.google_places?.configured) setProviderMode("google_places");
+                      if (budgetStatus.google_places?.configured) toggleProvider("google_places");
                     }}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
-                      providerMode === "google_places"
+                    className={`p-3 rounded-lg border transition-all cursor-pointer relative ${
+                      selectedProviders.includes("google_places")
                         ? "border-accent bg-accent/10"
                         : "border-border bg-secondary/40 hover:bg-secondary/70"
                     } ${!budgetStatus.google_places?.configured ? "opacity-60 cursor-not-allowed" : ""}`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-foreground">Google Places</span>
-                      <Badge variant="outline" className="text-[10px]">Paid Key</Badge>
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          checked={selectedProviders.includes("google_places")}
+                          disabled={!budgetStatus.google_places?.configured}
+                          onCheckedChange={() => {
+                            if (budgetStatus.google_places?.configured) toggleProvider("google_places");
+                          }}
+                        />
+                        <span className="text-xs font-bold text-foreground">Google Places</span>
+                      </div>
+                      <Badge variant="outline" className="text-[10px]">Paid API</Badge>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Google Maps Data • Text Search v1
+                    <p className="text-[10px] text-muted-foreground pl-6">
+                      Google Maps Data • Text Search
                     </p>
                     {!budgetStatus.google_places?.configured && (
-                      <p className="text-[10px] text-destructive mt-1 font-mono">
-                        Add GOOGLE_PLACES_API_KEY in .env.local
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Both */}
-                  <div
-                    onClick={() => {
-                      if (budgetStatus.geoapify?.configured && budgetStatus.google_places?.configured) {
-                        setProviderMode("both");
-                      }
-                    }}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer ${
-                      providerMode === "both"
-                        ? "border-accent bg-accent/10"
-                        : "border-border bg-secondary/40 hover:bg-secondary/70"
-                    } ${
-                      !budgetStatus.geoapify?.configured || !budgetStatus.google_places?.configured
-                        ? "opacity-60 cursor-not-allowed"
-                        : ""
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-foreground">Both Providers</span>
-                      <Badge variant="accent" className="text-[10px]">Combined</Badge>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Multi-angle cross discovery &amp; dedupe
-                    </p>
-                    {(!budgetStatus.geoapify?.configured || !budgetStatus.google_places?.configured) && (
-                      <p className="text-[10px] text-muted-foreground mt-1 font-mono">
-                        Requires both API keys
+                      <p className="text-[10px] text-destructive mt-1 pl-6 font-mono">
+                        Add GOOGLE_PLACES_API_KEY
                       </p>
                     )}
                   </div>
                 </div>
+
+                {/* Knobs: Radius, Exclude Brands, Keep No Contact */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between bg-secondary/30 p-2 rounded-lg border border-border">
+                    <label className="text-xs text-muted-foreground font-medium">Search Radius (km):</label>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={radiusKm}
+                        onChange={(e) => setRadiusKm(Math.max(1, Math.min(100, parseInt(e.target.value) || 25)))}
+                        className="w-16 h-7 text-xs font-mono"
+                      />
+                      <span className="text-[10px] text-muted-foreground font-mono">km</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between bg-secondary/30 p-2 rounded-lg border border-border">
+                    <label className="text-xs text-muted-foreground font-medium">Exclude chain brands:</label>
+                    <Switch
+                      checked={excludeBrands}
+                      onCheckedChange={setExcludeBrands}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between bg-secondary/30 p-2 rounded-lg border border-border">
+                    <label className="text-xs text-muted-foreground font-medium">Keep low-info rows:</label>
+                    <Switch
+                      checked={keepNoContact}
+                      onCheckedChange={setKeepNoContact}
+                    />
+                  </div>
+                </div>
+
+                {/* Estimated time note for Overture */}
+                {selectedProviders.includes("overture") && (
+                  <div className="flex items-center gap-2 p-2 rounded-lg bg-accent/10 border border-accent/20 text-xs text-accent">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      <strong>Overture Maps:</strong> Scans AWS S3 GeoParquet directly with DuckDB (~20-60s per search, no API key).
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Buyer Type Chips */}
@@ -644,6 +715,154 @@ export function DiscoverySection() {
             </div>
           </div>
 
+          {/* Pipeline Funnel Visibility Card (Task 3) */}
+          {runs.length > 0 && (
+            <Card className="border border-border bg-card">
+              <CardHeader className="flex flex-row items-center justify-between pb-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-accent" />
+                    <CardTitle className="text-sm">Discovery Pipeline Funnel</CardTitle>
+                  </div>
+                  <CardDescription className="text-xs">
+                    Audit showing where candidates were discovered, filtered, deduplicated, and saved for Run {runs[0]?.id}
+                  </CardDescription>
+                </div>
+                {runs[0]?.funnel && (
+                  <Badge variant="accent" className="font-mono text-xs">
+                    {runs[0].funnel.saved} Qualified Saved
+                  </Badge>
+                )}
+              </CardHeader>
+              <CardContent className="pt-0">
+                {runs[0]?.funnel ? (
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+                    {/* Stage 1: Raw Discovered */}
+                    <div className="p-3 rounded-lg bg-secondary/40 border border-border space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">1. Raw Places</span>
+                        <Badge variant="secondary" className="text-[9px] font-mono">Total</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-foreground">{runs[0].funnel.totalRaw}</p>
+                      <div className="text-[10px] text-muted-foreground space-y-0.5">
+                        {Object.entries(runs[0].funnel.rawDiscovered || {}).map(([p, count]) => (
+                          <div key={p} className="flex justify-between font-mono">
+                            <span className="capitalize">{p}:</span>
+                            <span className="font-semibold">{count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Stage 2: Matched Buyer Type */}
+                    <div className="p-3 rounded-lg bg-secondary/40 border border-border space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">2. Taxonomy Match</span>
+                        <Badge variant="secondary" className="text-[9px] font-mono">Intent</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-accent">{runs[0].funnel.matchedBuyerType}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Matched buyer profile categories or regex
+                      </p>
+                    </div>
+
+                    {/* Stage 3: Missing Contact */}
+                    <div className="p-3 rounded-lg bg-secondary/40 border border-border space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">3. Low-Info Drop</span>
+                        <Badge variant="outline" className="text-[9px] font-mono text-muted-foreground">Filtered</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-destructive">
+                        -{runs[0].funnel.missingContact}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Lacked both website &amp; phone
+                      </p>
+                    </div>
+
+                    {/* Stage 4: Deduplicated */}
+                    <div className="p-3 rounded-lg bg-secondary/40 border border-border space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">4. Deduplicated</span>
+                        <Badge variant="outline" className="text-[9px] font-mono text-muted-foreground">Shielded</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-orange-400">
+                        -{runs[0].funnel.deduplicated}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Cross-provider &amp; DB duplicate blocks
+                      </p>
+                    </div>
+
+                    {/* Stage 5: Hygiene Filtered */}
+                    <div className="p-3 rounded-lg bg-secondary/40 border border-border space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-muted-foreground">5. Email Hygiene</span>
+                        <Badge variant="secondary" className="text-[9px] font-mono">Verified</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-chart-3">
+                        {runs[0].funnel.hygieneFiltered?.total || 0}
+                      </p>
+                      <div className="text-[10px] text-muted-foreground space-y-0.5">
+                        <div className="flex justify-between font-mono">
+                          <span>Syntax:</span>
+                          <span>{runs[0].funnel.hygieneFiltered?.syntax || 0}</span>
+                        </div>
+                        <div className="flex justify-between font-mono">
+                          <span>Disposable:</span>
+                          <span>{runs[0].funnel.hygieneFiltered?.disposable || 0}</span>
+                        </div>
+                        <div className="flex justify-between font-mono">
+                          <span>MX Fail:</span>
+                          <span>{runs[0].funnel.hygieneFiltered?.mxFail || 0}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Stage 6: Saved */}
+                    <div className="p-3 rounded-lg bg-accent/10 border border-accent/30 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] uppercase font-bold text-accent">6. Saved to CRM</span>
+                        <Badge variant="success" className="text-[9px] font-mono">Active</Badge>
+                      </div>
+                      <p className="text-xl font-bold font-mono text-foreground">+{runs[0].funnel.saved}</p>
+                      <p className="text-[10px] text-accent">
+                        Ready for website crawler &amp; outreach
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+                    <div className="p-2.5 rounded bg-secondary/20 border border-border text-center">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold">1. Raw Places</p>
+                      <p className="text-lg font-mono font-bold text-foreground">+{runs[0]?.leadsFound || 0}</p>
+                    </div>
+                    <div className="p-2.5 rounded bg-secondary/20 border border-border text-center">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold">2. Intent Match</p>
+                      <p className="text-lg font-mono font-bold text-accent">100%</p>
+                    </div>
+                    <div className="p-2.5 rounded bg-secondary/20 border border-border text-center">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold">3. Contact Filter</p>
+                      <p className="text-lg font-mono font-bold text-muted-foreground">0</p>
+                    </div>
+                    <div className="p-2.5 rounded bg-secondary/20 border border-border text-center">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold">4. Deduplicated</p>
+                      <p className="text-lg font-mono font-bold text-orange-400">-{runs[0]?.duplicatesBlocked || 0}</p>
+                    </div>
+                    <div className="p-2.5 rounded bg-secondary/20 border border-border text-center">
+                      <p className="text-[10px] text-muted-foreground uppercase font-bold">5. Hygiene Check</p>
+                      <p className="text-lg font-mono font-bold text-chart-3">Pass</p>
+                    </div>
+                    <div className="p-2.5 rounded bg-accent/10 border border-accent/20 text-center">
+                      <p className="text-[10px] text-accent uppercase font-bold">6. Saved to CRM</p>
+                      <p className="text-lg font-mono font-bold text-accent">+{runs[0]?.leadsFound || 0}</p>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {/* Recent Discovery Runs Table */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
@@ -699,7 +918,7 @@ export function DiscoverySection() {
                 </table>
               </div>
               <div className="p-3 border-t border-border bg-secondary/20 flex flex-wrap items-center justify-between text-[11px] text-muted-foreground gap-2">
-                <span>Data © OpenStreetMap contributors — Powered by Geoapify</span>
+                <span>Places data © Overture Maps Foundation contributors (CDLA Permissive 2.0) • OpenStreetMap contributors via Geoapify</span>
                 <span className="font-mono">Real-time local deduplication &amp; hygiene verified</span>
               </div>
             </CardContent>

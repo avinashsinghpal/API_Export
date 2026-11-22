@@ -62,8 +62,12 @@ export const DiscoverySearchInputSchema = z.object({
   city: z.string().optional(),
   cities: z.array(z.string()).max(10).optional(),
   buyerTypes: z.array(z.string()).default(["Wholesaler", "Showroom", "Importer"]),
-  providers: z.array(z.string()).default(["geoapify", "google_places"]),
-  resultCap: z.number().int().positive().max(100).default(60),
+  providers: z.array(z.string()).default(["overture", "geoapify", "google_places"]),
+  resultCap: z.number().int().positive().max(1000).default(60),
+  radiusKm: z.number().min(1).max(100).default(25).optional(),
+  excludeBrands: z.boolean().default(true).optional(),
+  keepNoContact: z.boolean().default(false).optional(),
+  minConfidence: z.number().min(0).max(1).default(0.5).optional(),
 });
 
 export type DiscoverySearchInput = z.infer<typeof DiscoverySearchInputSchema>;

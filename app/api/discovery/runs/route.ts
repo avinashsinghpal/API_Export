@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { DiscoverySearchInputSchema, DiscoverySearchInput } from "@/lib/validations";
-import { leadsStore } from "@/lib/leads-store";
+import { leadsStore, DiscoveryFunnelStats } from "@/lib/leads-store";
 import {
   getProvider,
   getConfiguredProviders,
@@ -10,7 +10,8 @@ import {
 import { DiscoveryProvider } from "@/lib/providers/types";
 import { validateEmailHygiene } from "@/lib/dns";
 import { classifyLeadWithGemini } from "@/lib/gemini";
-import { normalizeEmail, normalizeDomain } from "@/lib/normalizer";
+import { normalizeEmail, normalizeDomain, normalizePhone } from "@/lib/normalizer";
+import { isFuzzyDuplicate } from "@/lib/dedupe";
 import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/db";
 import { checkQuotaSafety } from "@/lib/quota-manager";
@@ -55,6 +56,7 @@ export async function GET(req: NextRequest) {
             costCredits: 0,
             status: r.status.toLowerCase(),
             date: r.startedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            funnel: parsed.funnel || null,
           };
         });
         return NextResponse.json({ runs: mapped });
@@ -89,10 +91,8 @@ export async function POST(req: NextRequest) {
           }
         }
       }
-    }
-
-    // If no explicit configured providers found from input.providers, fallback to all configured
-    if (providersToRun.length === 0) {
+    } else {
+      // If no providers specified, default to all configured providers
       providersToRun = await getConfiguredProviders();
     }
 
@@ -171,6 +171,27 @@ export async function POST(req: NextRequest) {
     let duplicatesCount = 0;
     const maxTotalLeads = input.resultCap || 60;
 
+    // Funnel stats tracking (Task 3)
+    const funnel: DiscoveryFunnelStats = {
+      rawDiscovered: {},
+      totalRaw: 0,
+      matchedBuyerType: 0,
+      missingContact: 0,
+      deduplicated: 0,
+      hygieneFiltered: {
+        total: 0,
+        disposable: 0,
+        syntax: 0,
+        mxFail: 0,
+      },
+      saved: 0,
+    };
+
+    // In-run deduplication and contact enrichment structures
+    const inRunByDomain = new Map<string, number>();
+    const inRunByPhone = new Map<string, number>();
+    const inRunCompanies: Array<{ company: string; city?: string; index: number }> = [];
+
     // Allocate result cap fairly across providers and cities so every query gets searched
     const totalSlices = Math.max(1, providersToRun.length * citiesToSearch.length);
     const perSliceCap = Math.max(5, Math.ceil(maxTotalLeads / totalSlices));
@@ -192,14 +213,69 @@ export async function POST(req: NextRequest) {
 
         try {
           for await (const rawLead of provider.search(sliceInput)) {
+            // Stage 1: rawDiscovered
+            funnel.rawDiscovered[provider.id] = (funnel.rawDiscovered[provider.id] || 0) + 1;
+            funnel.totalRaw++;
+
+            // Stage 2: matchedBuyerType
+            funnel.matchedBuyerType++;
+
+            const hasWebsite = Boolean(rawLead.website && rawLead.website.trim());
+            const hasPhone = Boolean(rawLead.phone && rawLead.phone.trim());
+
+            // Stage 3: missingContact (filtered if keepNoContact is not enabled)
+            if (!hasWebsite && !hasPhone && !input.keepNoContact) {
+              funnel.missingContact++;
+              continue;
+            }
+
             const domain = normalizeDomain(rawLead.website || "");
             const cleanEmail = rawLead.email ? normalizeEmail(rawLead.email) : "";
+            const normPhone = normalizePhone(rawLead.phone || "");
 
-            // Deduplication check
+            // Stage 4: Deduplication check
+            // A. Check duplicates within the current discovery run (cross-provider dedupe & enrichment)
+            let duplicateInRunIndex: number | undefined;
+            if (domain && inRunByDomain.has(domain)) {
+              duplicateInRunIndex = inRunByDomain.get(domain);
+            } else if (normPhone && inRunByPhone.has(normPhone)) {
+              duplicateInRunIndex = inRunByPhone.get(normPhone);
+            } else if (rawLead.company) {
+              const existingCompanies = inRunCompanies.map((c) => c.company);
+              const fuzzy = isFuzzyDuplicate(rawLead.company, existingCompanies, 0.90);
+              if (fuzzy.isDuplicate && fuzzy.matchedWith) {
+                const matchedItem = inRunCompanies.find((c) => c.company === fuzzy.matchedWith);
+                if (matchedItem && (!matchedItem.city || !rawLead.city || matchedItem.city.toLowerCase() === rawLead.city.toLowerCase())) {
+                  duplicateInRunIndex = matchedItem.index;
+                }
+              }
+            }
+
+            if (duplicateInRunIndex !== undefined) {
+              duplicatesCount++;
+              funnel.deduplicated++;
+              const existingLead = discoveredLeads[duplicateInRunIndex];
+              if (existingLead) {
+                const provName = provider.name;
+                if (!existingLead.sources?.includes(provName)) {
+                  existingLead.sources = [...(existingLead.sources || [existingLead.source]), provName];
+                }
+                // Enrich missing contact info
+                if (!existingLead.email && cleanEmail) existingLead.email = cleanEmail;
+                if (!existingLead.phone && rawLead.phone) existingLead.phone = rawLead.phone;
+                if (!existingLead.website && rawLead.website) existingLead.website = rawLead.website;
+                if (!existingLead.address && rawLead.address) existingLead.address = rawLead.address;
+                if (!existingLead.contactName && rawLead.contactName) existingLead.contactName = rawLead.contactName;
+              }
+              continue;
+            }
+
+            // B. Check duplicates against existing workspace database
             if (cleanEmail || domain) {
               const dup = leadsStore.findDuplicate(auth.workspaceId, cleanEmail || `info@${domain}`, domain);
               if (dup) {
                 duplicatesCount++;
+                funnel.deduplicated++;
                 await leadsStore.addRunLog(
                   runId,
                   "WARN",
@@ -209,13 +285,24 @@ export async function POST(req: NextRequest) {
               }
             }
 
-            // Email hygiene check (if email is present)
+            // Stage 5: Email hygiene check (if email is present)
             let hygiene = {
               isValid: null as boolean | null,
               reason: "No email provided; ready for crawler enrichment",
             };
             if (cleanEmail) {
               hygiene = await validateEmailHygiene(cleanEmail);
+              if (hygiene.isValid === false) {
+                funnel.hygieneFiltered.total++;
+                const reasonLower = (hygiene.reason || "").toLowerCase();
+                if (reasonLower.includes("disposable")) {
+                  funnel.hygieneFiltered.disposable = (funnel.hygieneFiltered.disposable || 0) + 1;
+                } else if (reasonLower.includes("syntax")) {
+                  funnel.hygieneFiltered.syntax = (funnel.hygieneFiltered.syntax || 0) + 1;
+                } else {
+                  funnel.hygieneFiltered.mxFail = (funnel.hygieneFiltered.mxFail || 0) + 1;
+                }
+              }
             }
 
             // AI classification with Gemini
@@ -227,7 +314,7 @@ export async function POST(req: NextRequest) {
               category: input.category,
             });
 
-            // Save to store and SQLite (never invent contactName/city/state defaults)
+            // Stage 6: Save lead (never drop lead just because email is missing or unverified)
             const { lead: createdLead } = leadsStore.createLead(auth.workspaceId, {
               company: rawLead.company,
               website: rawLead.website || (domain ? `https://${domain}` : ""),
@@ -239,7 +326,7 @@ export async function POST(req: NextRequest) {
               state: rawLead.state || undefined,
               city: rawLead.city || undefined,
               address: rawLead.address || "",
-              source: rawLead.source || "GEOAPIFY",
+              source: rawLead.source || "OVERTURE",
               sourceRef: rawLead.sourceRef || (domain ? `ref:${domain}` : `query:${input.product}`),
               buyerType: classification.buyerType.toUpperCase() as any,
               emailValid: hygiene.isValid,
@@ -252,7 +339,15 @@ export async function POST(req: NextRequest) {
             });
 
             if (createdLead) {
+              const leadIndex = discoveredLeads.length;
+              (createdLead as any).sources = [provider.name];
               discoveredLeads.push(createdLead);
+              funnel.saved++;
+
+              if (domain) inRunByDomain.set(domain, leadIndex);
+              if (normPhone) inRunByPhone.set(normPhone, leadIndex);
+              inRunCompanies.push({ company: rawLead.company, city: rawLead.city, index: leadIndex });
+
               await leadsStore.addRunLog(
                 runId,
                 "SUCCESS",
@@ -278,6 +373,7 @@ export async function POST(req: NextRequest) {
     run.b2bCount = discoveredLeads.filter((l) => l.aiClass === "b2b").length;
     run.status = "completed";
     run.finishedAt = new Date().toISOString();
+    run.funnel = funnel;
 
     await leadsStore.addRunLog(
       runId,
@@ -295,6 +391,15 @@ export async function POST(req: NextRequest) {
             foundCount: discoveredLeads.length,
             duplicatesCount,
             finishedAt: new Date(),
+            params: JSON.stringify({
+              product: input.product,
+              category: input.category,
+              country: input.country,
+              state: input.state,
+              city: input.city,
+              sources: providersToRun.map((p) => p.name),
+              funnel,
+            }),
           },
         })
         .catch(() => {});
@@ -303,6 +408,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       run,
       leads: discoveredLeads,
+      funnel,
       message: `Discovered ${discoveredLeads.length} candidate B2B leads. Blocked ${duplicatesCount} duplicate companies.`,
     });
   } catch (err: any) {

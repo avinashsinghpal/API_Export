@@ -17,6 +17,10 @@ export async function GET(req: NextRequest) {
     ]);
 
     return NextResponse.json({
+      overture: {
+        configured: true,
+        free: true,
+      },
       geoapify: {
         ...geoapifyStatus,
         configured: geoapifyConfigured,

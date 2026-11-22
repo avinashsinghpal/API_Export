@@ -2,15 +2,21 @@ import { DiscoveryProvider } from "./types";
 import { GooglePlacesProvider } from "./google-places";
 import { GeoapifyProvider } from "./geoapify";
 import { ApolloProvider } from "./apollo";
+import { OvertureProvider } from "./overture";
 import { prisma } from "../db";
 
 const providerInstances: Record<string, DiscoveryProvider> = {
+  overture: new OvertureProvider(),
   geoapify: new GeoapifyProvider(),
   google_places: new GooglePlacesProvider(),
   apollo: new ApolloProvider(),
 };
 
 export async function isProviderConfigured(providerId: string): Promise<boolean> {
+  if (providerId === "overture") {
+    return true;
+  }
+
   let dbSetting: any = null;
   if (process.env.DATABASE_URL) {
     try {
@@ -45,12 +51,16 @@ export function getAllProviders(): DiscoveryProvider[] {
 }
 
 export async function getConfiguredProviders(): Promise<DiscoveryProvider[]> {
+  const overtureConfigured = await isProviderConfigured("overture");
   const geoapifyConfigured = await isProviderConfigured("geoapify");
   const googleConfigured = await isProviderConfigured("google_places");
 
   const configured: DiscoveryProvider[] = [];
 
-  // Prefer geoapify (free) first when configured
+  // Default order: overture (free, no API key), then geoapify (free OSM), then google_places
+  if (overtureConfigured) {
+    configured.push(providerInstances.overture);
+  }
   if (geoapifyConfigured) {
     configured.push(providerInstances.geoapify);
   }
@@ -76,6 +86,13 @@ export async function getProviderStatus(): Promise<
   ]);
 
   return [
+    {
+      id: "overture",
+      name: "Overture Maps",
+      configured: true,
+      free: true,
+      note: "Ready (Free, S3 GeoParquet, no API key needed)",
+    },
     {
       id: "geoapify",
       name: "Geoapify (OpenStreetMap)",

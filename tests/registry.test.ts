@@ -20,6 +20,11 @@ describe("Provider Registry (Task 3)", () => {
   });
 
   it("maps provider ids to instances", () => {
+    const overture = getProvider("overture");
+    expect(overture).not.toBeNull();
+    expect(overture?.id).toBe("overture");
+    expect(overture?.name).toContain("Overture");
+
     const geoapify = getProvider("geoapify");
     expect(geoapify).not.toBeNull();
     expect(geoapify?.id).toBe("geoapify");
@@ -39,6 +44,7 @@ describe("Provider Registry (Task 3)", () => {
     delete process.env.GEOAPIFY_API_KEY;
     delete process.env.GOOGLE_PLACES_API_KEY;
 
+    expect(await isProviderConfigured("overture")).toBe(true);
     expect(await isProviderConfigured("geoapify")).toBe(false);
     expect(await isProviderConfigured("google_places")).toBe(false);
 
@@ -49,13 +55,14 @@ describe("Provider Registry (Task 3)", () => {
     expect(await isProviderConfigured("google_places")).toBe(true);
   });
 
-  it("prefers geoapify when Google is unconfigured", async () => {
+  it("includes overture and prefers free providers in configured list", async () => {
     process.env.GEOAPIFY_API_KEY = "my_geoapify_key";
     delete process.env.GOOGLE_PLACES_API_KEY;
 
     const providers = await getConfiguredProviders();
-    expect(providers.length).toBe(1);
-    expect(providers[0].id).toBe("geoapify");
+    expect(providers.length).toBe(2);
+    expect(providers[0].id).toBe("overture");
+    expect(providers[1].id).toBe("geoapify");
   });
 
   it("returns provider status list for UI", async () => {
@@ -63,9 +70,15 @@ describe("Provider Registry (Task 3)", () => {
     delete process.env.GOOGLE_PLACES_API_KEY;
 
     const status = await getProviderStatus();
-    expect(status).toHaveLength(2);
-    expect(status.find((s) => s.id === "geoapify")?.free).toBe(true);
-    expect(status.find((s) => s.id === "geoapify")?.configured).toBe(false);
-    expect(status.find((s) => s.id === "geoapify")?.note).toContain("Add GEOAPIFY_API_KEY");
+    expect(status).toHaveLength(3);
+
+    const overture = status.find((s) => s.id === "overture");
+    expect(overture?.free).toBe(true);
+    expect(overture?.configured).toBe(true);
+
+    const geoapify = status.find((s) => s.id === "geoapify");
+    expect(geoapify?.free).toBe(true);
+    expect(geoapify?.configured).toBe(false);
+    expect(geoapify?.note).toContain("Add GEOAPIFY_API_KEY");
   });
 });

@@ -37,6 +37,21 @@ export interface StoredLead {
   isDeleted: boolean;
 }
 
+export interface DiscoveryFunnelStats {
+  rawDiscovered: Record<string, number>;
+  totalRaw: number;
+  matchedBuyerType: number;
+  missingContact: number;
+  deduplicated: number;
+  hygieneFiltered: {
+    total: number;
+    disposable?: number;
+    syntax?: number;
+    mxFail?: number;
+  };
+  saved: number;
+}
+
 export interface StoredDiscoveryRun {
   id: string;
   workspaceId: string;
@@ -56,6 +71,7 @@ export interface StoredDiscoveryRun {
   startedAt?: string;
   finishedAt?: string;
   date: string;
+  funnel?: DiscoveryFunnelStats;
 }
 
 export interface StoredCampaign {
@@ -203,6 +219,7 @@ class LeadsDataStore {
             startedAt: r.startedAt.toISOString(),
             finishedAt: r.finishedAt?.toISOString(),
             date: r.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            funnel: parsed.funnel || undefined,
           });
         });
       }
@@ -273,7 +290,7 @@ class LeadsDataStore {
 
     for (const lead of this.leads.values()) {
       if (lead.workspaceId !== workspaceId || lead.isDeleted) continue;
-      if (lead.emailLower === normEmail) return lead;
+      if (normEmail && lead.emailLower === normEmail) return lead;
       if (normDomain && lead.domain === normDomain) return lead;
     }
     return undefined;
@@ -297,7 +314,7 @@ class LeadsDataStore {
       workspaceId,
       company: normalizeCompanyName(lead.company || "Unnamed Company"),
       domain,
-      website: lead.website || `https://${domain}`,
+      website: lead.website || (domain ? `https://${domain}` : ""),
       contactName: lead.contactName || undefined,
       contactTitle: lead.contactTitle || undefined,
       email: lead.email || "",
@@ -471,6 +488,7 @@ class LeadsDataStore {
       startedAt: run.startedAt || new Date().toISOString(),
       finishedAt: run.finishedAt || new Date().toISOString(),
       date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      funnel: run.funnel,
     };
 
     this.runs.set(id, newRun);
@@ -483,6 +501,15 @@ class LeadsDataStore {
           status: newRun.status.toUpperCase(),
           foundCount: newRun.leadsFound,
           duplicatesCount: newRun.duplicatesBlocked,
+          params: JSON.stringify({
+            product: newRun.product,
+            category: newRun.category,
+            country: newRun.country,
+            state: newRun.state,
+            city: newRun.city,
+            sources: newRun.sources,
+            funnel: newRun.funnel,
+          }),
         },
         create: {
           id,
@@ -493,6 +520,7 @@ class LeadsDataStore {
             state: newRun.state,
             city: newRun.city,
             sources: newRun.sources,
+            funnel: newRun.funnel,
           }),
           status: newRun.status.toUpperCase(),
           foundCount: newRun.leadsFound,
