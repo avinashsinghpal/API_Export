@@ -12,12 +12,14 @@ export async function GET(req: NextRequest) {
 
     const search = searchParams.get("search") || undefined;
     const filter = searchParams.get("filter") || undefined;
+    const product = searchParams.get("product") || undefined;
     const limit = parseInt(searchParams.get("limit") || "50", 10);
     const offset = parseInt(searchParams.get("offset") || "0", 10);
 
     const result = leadsStore.listLeads(auth.workspaceId, {
       search,
       filter,
+      product,
       limit,
       offset,
     });
@@ -28,6 +30,7 @@ export async function GET(req: NextRequest) {
       limit: result.limit,
       offset: result.offset,
       duplicatesBlocked: leadsStore.getDuplicatesBlockedCount(),
+      products: leadsStore.getUniqueProducts(auth.workspaceId),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 401 });

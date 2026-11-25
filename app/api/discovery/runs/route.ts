@@ -328,6 +328,7 @@ export async function POST(req: NextRequest) {
               address: rawLead.address || "",
               source: rawLead.source || "OVERTURE",
               sourceRef: rawLead.sourceRef || (domain ? `ref:${domain}` : `query:${input.product}`),
+              product: input.product || "Singing Bowls",
               buyerType: classification.buyerType.toUpperCase() as any,
               emailValid: hygiene.isValid,
               emailValidationReason: hygiene.reason,

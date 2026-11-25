@@ -39,6 +39,8 @@ export interface Lead {
   state: string;
   city: string;
   source: SourceType;
+  sourceRef?: string;
+  product?: string;
   buyerType: BuyerType;
   emailValid: boolean | null;
   emailValidationReason?: string;

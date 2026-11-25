@@ -7,15 +7,16 @@ import { Lead, DiscoveryRun, Campaign } from "@/lib/types";
 // Leads Query & Mutations
 // ==========================================
 
-export function useLeadsQuery(params?: { search?: string; filter?: string; limit?: number; offset?: number }) {
+export function useLeadsQuery(params?: { search?: string; filter?: string; product?: string; limit?: number; offset?: number }) {
   const qs = new URLSearchParams();
   if (params?.search) qs.set("search", params.search);
   if (params?.filter && params.filter !== "all") qs.set("filter", params.filter);
+  if (params?.product && params.product !== "all") qs.set("product", params.product);
   if (params?.limit) qs.set("limit", params.limit.toString());
   if (params?.offset) qs.set("offset", params.offset.toString());
 
   return useQuery({
-    queryKey: ["leads", params?.search, params?.filter, params?.limit, params?.offset],
+    queryKey: ["leads", params?.search, params?.filter, params?.product, params?.limit, params?.offset],
     queryFn: async () => {
       const res = await fetch(`/api/leads?${qs.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch leads");
@@ -25,6 +26,7 @@ export function useLeadsQuery(params?: { search?: string; filter?: string; limit
         limit: number;
         offset: number;
         duplicatesBlocked: number;
+        products: Array<{ product: string; count: number }>;
       }>;
     },
   });

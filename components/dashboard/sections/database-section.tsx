@@ -22,6 +22,7 @@ import {
   Plus,
   Globe,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,6 +81,7 @@ export function DatabaseSection() {
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<FilterStatus>("all");
+  const [selectedProduct, setSelectedProduct] = React.useState<string>("all");
   const [activeView, setActiveView] = React.useState<"all" | "call_list">("all");
 
   // Pagination state
@@ -100,6 +102,7 @@ export function DatabaseSection() {
   const { data, isLoading } = useLeadsQuery({
     search: debouncedSearch,
     filter: effectiveFilter,
+    product: selectedProduct !== "all" ? selectedProduct : undefined,
     limit: itemsPerPage,
     offset,
   });
@@ -112,6 +115,7 @@ export function DatabaseSection() {
 
   const leads = data?.leads || [];
   const total = data?.total || 0;
+  const products = data?.products || [];
   const duplicatesBlocked = data?.duplicatesBlocked ?? 14;
   const totalPages = Math.max(1, Math.ceil(total / itemsPerPage));
 
@@ -284,6 +288,59 @@ export function DatabaseSection() {
             <span>Call List</span>
           </Button>
         </div>
+      </div>
+
+      {/* Product Segregation Bar */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        <span className="text-[11px] font-semibold text-muted-foreground shrink-0 uppercase tracking-wider pl-1">
+          Target Product:
+        </span>
+        <button
+          onClick={() => {
+            setSelectedProduct("all");
+            setCurrentPage(1);
+          }}
+          className={cn(
+            "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 border",
+            selectedProduct === "all"
+              ? "bg-accent text-accent-foreground border-accent shadow-sm"
+              : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
+          )}
+        >
+          <span>All Products</span>
+          <span className={cn(
+            "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
+            selectedProduct === "all" ? "bg-accent-foreground/20 text-accent-foreground" : "bg-muted text-muted-foreground"
+          )}>
+            {products.reduce((acc, p) => acc + p.count, 0) || total}
+          </span>
+        </button>
+        {products.map((p) => {
+          const isSelected = selectedProduct.toLowerCase() === p.product.toLowerCase();
+          return (
+            <button
+              key={p.product}
+              onClick={() => {
+                setSelectedProduct(p.product);
+                setCurrentPage(1);
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 border",
+                isSelected
+                  ? "bg-accent text-accent-foreground border-accent shadow-sm"
+                  : "bg-secondary/40 text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
+              )}
+            >
+              <span>{p.product}</span>
+              <span className={cn(
+                "text-[10px] px-1.5 py-0.2 rounded-full font-mono",
+                isSelected ? "bg-accent-foreground/20 text-accent-foreground" : "bg-muted text-muted-foreground"
+              )}>
+                {p.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Toolbar: Search, Filters, CSV Buttons */}
@@ -533,9 +590,16 @@ export function DatabaseSection() {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <Badge variant="secondary" className="capitalize">
-                          {lead.source === "GEOAPIFY" ? "Geoapify (OpenStreetMap)" : lead.source}
-                        </Badge>
+                        <div className="space-y-1">
+                          <Badge variant="secondary" className="capitalize text-[10px] py-0 px-1.5">
+                            {lead.source === "GEOAPIFY" ? "Geoapify (OSM)" : lead.source}
+                          </Badge>
+                          {lead.product && (
+                            <div className="text-[10px] font-medium text-accent truncate max-w-[120px]">
+                              📦 {lead.product}
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4">

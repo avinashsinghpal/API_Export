@@ -19,6 +19,7 @@ export interface StoredLead {
   address?: string;
   source: string;
   sourceRef?: string;
+  product?: string;
   buyerType: string;
   emailValid: boolean | null;
   emailValidationReason?: string;
@@ -173,6 +174,7 @@ class LeadsDataStore {
             address: l.address || undefined,
             source: l.source,
             sourceRef: l.sourceRef || undefined,
+            product: (l as any).product || "Singing Bowls",
             buyerType: l.buyerType,
             emailValid: l.emailValid,
             emailValidationReason: l.emailValidationReason || undefined,
@@ -232,6 +234,7 @@ class LeadsDataStore {
   public listLeads(workspaceId: string, options?: {
     search?: string;
     filter?: string;
+    product?: string;
     stage?: string;
     limit?: number;
     offset?: number;
@@ -239,6 +242,11 @@ class LeadsDataStore {
     let list = Array.from(this.leads.values()).filter(
       (l) => l.workspaceId === workspaceId && !l.isDeleted
     );
+
+    if (options?.product && options.product !== "all") {
+      const targetProd = options.product.toLowerCase().trim();
+      list = list.filter((l) => (l.product || "Singing Bowls").toLowerCase() === targetProd);
+    }
 
     if (options?.search) {
       const q = options.search.toLowerCase().trim();
@@ -274,6 +282,18 @@ class LeadsDataStore {
       limit,
       offset,
     };
+  }
+
+  public getUniqueProducts(workspaceId: string): Array<{ product: string; count: number }> {
+    const list = Array.from(this.leads.values()).filter(
+      (l) => l.workspaceId === workspaceId && !l.isDeleted
+    );
+    const countMap = new Map<string, number>();
+    for (const lead of list) {
+      const prod = lead.product?.trim() || "Singing Bowls";
+      countMap.set(prod, (countMap.get(prod) || 0) + 1);
+    }
+    return Array.from(countMap.entries()).map(([product, count]) => ({ product, count }));
   }
 
   public getLead(id: string, workspaceId: string): StoredLead | undefined {
@@ -325,6 +345,8 @@ class LeadsDataStore {
       city: lead.city || undefined,
       address: lead.address || "",
       source: lead.source || "MANUAL",
+      sourceRef: lead.sourceRef || undefined,
+      product: lead.product || "Singing Bowls",
       buyerType: lead.buyerType || "WHOLESALER",
       emailValid: lead.emailValid ?? null,
       emailValidationReason: lead.emailValidationReason,
@@ -360,6 +382,8 @@ class LeadsDataStore {
           state: newLead.state,
           city: newLead.city,
           source: newLead.source,
+          sourceRef: newLead.sourceRef,
+          product: newLead.product,
           buyerType: newLead.buyerType,
           emailValid: newLead.emailValid,
           emailValidationReason: newLead.emailValidationReason,
@@ -383,6 +407,8 @@ class LeadsDataStore {
           city: newLead.city,
           country: newLead.country,
           source: newLead.source,
+          sourceRef: newLead.sourceRef,
+          product: newLead.product,
           buyerType: newLead.buyerType,
           emailValid: newLead.emailValid,
           emailValidationReason: newLead.emailValidationReason,
