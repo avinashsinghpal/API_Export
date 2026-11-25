@@ -25,6 +25,8 @@ export async function GET(req: NextRequest) {
 
     const geoapifyKey = process.env.GEOAPIFY_API_KEY || dbSetting?.geoapifyApiKey;
     const googleKey = process.env.GOOGLE_PLACES_API_KEY || dbSetting?.googlePlacesApiKey;
+    const googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL || dbSetting?.googleSheetWebhookUrl || settings.googleSheetWebhookUrl;
+    const googleSheetAutoSync = dbSetting?.googleSheetAutoSync !== undefined ? dbSetting.googleSheetAutoSync : settings.googleSheetAutoSync;
 
     const [budgetStatus, providerStatuses] = await Promise.all([
       getGeoapifyBudgetStatus(),
@@ -36,6 +38,8 @@ export async function GET(req: NextRequest) {
         ...settings,
         geoapifyApiKey: maskKey(geoapifyKey),
         googlePlacesApiKey: maskKey(googleKey),
+        googleSheetWebhookUrl: googleSheetWebhookUrl || "",
+        googleSheetAutoSync: googleSheetAutoSync !== false,
       },
       providerStatus: providerStatuses,
       geoapifyCreditsToday: {
@@ -75,6 +79,12 @@ export async function PUT(req: NextRequest) {
           validated.googlePlacesApiKey.trim().length >= 10
         ) {
           updateData.googlePlacesApiKey = validated.googlePlacesApiKey.trim();
+        }
+        if (validated.googleSheetWebhookUrl !== undefined) {
+          updateData.googleSheetWebhookUrl = validated.googleSheetWebhookUrl.trim();
+        }
+        if (validated.googleSheetAutoSync !== undefined) {
+          updateData.googleSheetAutoSync = validated.googleSheetAutoSync;
         }
 
         if (Object.keys(updateData).length > 0) {

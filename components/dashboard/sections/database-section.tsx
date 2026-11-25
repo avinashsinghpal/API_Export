@@ -197,6 +197,34 @@ export function DatabaseSection() {
     toast.success("Downloading export file...");
   };
 
+  // Sync to Google Sheets
+  const [isSyncingSheets, setIsSyncingSheets] = React.useState(false);
+
+  const handleSyncToGoogleSheets = async (leadIdsToSync?: string[]) => {
+    setIsSyncingSheets(true);
+    try {
+      const res = await fetch("/api/integrations/google-sheets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadIds: leadIdsToSync,
+          product: selectedProduct !== "all" ? selectedProduct : undefined,
+          filter: effectiveFilter !== "all" ? effectiveFilter : undefined,
+          search: debouncedSearch || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      toast.success("Google Sheets Synced!", {
+        description: data.message || `Appended ${data.syncedCount} leads to your spreadsheet.`,
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to sync to Google Sheets");
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
   // Real CSV / XLSX Import
   const handleImportSubmit = async () => {
     if (!importFile) return;
@@ -385,6 +413,18 @@ export function DatabaseSection() {
             <Download className="w-3.5 h-3.5" />
             <span>Export CSV</span>
           </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isSyncingSheets}
+            onClick={() => handleSyncToGoogleSheets()}
+            className="gap-1.5 text-xs h-9 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+            title="Append current filtered leads to connected Google Sheet"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{isSyncingSheets ? "Syncing..." : "Sync to Sheet"}</span>
+          </Button>
         </div>
       </div>
 
@@ -424,6 +464,16 @@ export function DatabaseSection() {
           </div>
 
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isSyncingSheets}
+              onClick={() => handleSyncToGoogleSheets(selectedIds)}
+              className="h-7 text-xs gap-1 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+            >
+              <FileSpreadsheet className="w-3 h-3 text-emerald-400" />
+              <span>{isSyncingSheets ? "Syncing..." : "Sync Selected to Sheet"}</span>
+            </Button>
             <Button
               size="sm"
               variant="outline"

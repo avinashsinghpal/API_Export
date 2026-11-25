@@ -120,6 +120,8 @@ model Setting {
   googlePlacesApiKey String?
   geminiApiKey       String?
   geoapifyApiKey     String?
+  googleSheetWebhookUrl String?
+  googleSheetAutoSync   Boolean  @default(true)
   gmailRefreshToken  String?
   gmailConnectedEmail String?
   updatedAt          DateTime @updatedAt

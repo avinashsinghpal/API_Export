@@ -116,6 +116,8 @@ export function SettingsSection() {
     autoStopOnBounce: true,
     bounceThresholdPct: 5.0,
     emailSignature: "",
+    googleSheetWebhookUrl: "",
+    googleSheetAutoSync: true,
   });
 
   const [suppressions, setSuppressions] = React.useState<any[]>([]);
@@ -185,6 +187,9 @@ export function SettingsSection() {
   const [apolloKeyInput, setApolloKeyInput] = React.useState("ap_key_••••••••sec");
   const [geoapifyKeyInput, setGeoapifyKeyInput] = React.useState("");
   const [googleKeyInput, setGoogleKeyInput] = React.useState("");
+  const [googleSheetWebhookInput, setGoogleSheetWebhookInput] = React.useState("");
+  const [googleSheetAutoSyncInput, setGoogleSheetAutoSyncInput] = React.useState(true);
+  const [isTestingGoogleSheet, setIsTestingGoogleSheet] = React.useState(false);
   const [providerStatuses, setProviderStatuses] = React.useState<any[]>([]);
   const [geoapifyCredits, setGeoapifyCredits] = React.useState<any>(null);
 
@@ -195,6 +200,8 @@ export function SettingsSection() {
         if (data) {
           if (data.settings?.geoapifyApiKey) setGeoapifyKeyInput(data.settings.geoapifyApiKey);
           if (data.settings?.googlePlacesApiKey) setGoogleKeyInput(data.settings.googlePlacesApiKey);
+          if (data.settings?.googleSheetWebhookUrl) setGoogleSheetWebhookInput(data.settings.googleSheetWebhookUrl);
+          if (data.settings?.googleSheetAutoSync !== undefined) setGoogleSheetAutoSyncInput(data.settings.googleSheetAutoSync);
           if (data.providerStatus) setProviderStatuses(data.providerStatus);
           if (data.geoapifyCreditsToday) setGeoapifyCredits(data.geoapifyCreditsToday);
         }
@@ -210,12 +217,41 @@ export function SettingsSection() {
         ...settingsForm,
         geoapifyApiKey: geoapifyKeyInput,
         googlePlacesApiKey: googleKeyInput,
+        googleSheetWebhookUrl: googleSheetWebhookInput,
+        googleSheetAutoSync: googleSheetAutoSyncInput,
       });
       toast.success("Settings Saved!", {
         description: "Exporter profile and delivery safeguards updated in database.",
       });
     } catch (err: any) {
       toast.error(err.message || "Failed to save settings");
+    }
+  };
+
+  const handleTestGoogleSheet = async () => {
+    if (!googleSheetWebhookInput.trim()) {
+      toast.error("Please enter your Google Apps Script Webhook URL first.");
+      return;
+    }
+    setIsTestingGoogleSheet(true);
+    try {
+      const res = await fetch("/api/integrations/google-sheets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          webhookUrl: googleSheetWebhookInput,
+          leadIds: [],
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      toast.success("Google Sheets Connected!", {
+        description: data.message || "Webhook test request acknowledged successfully.",
+      });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to reach Google Apps Script webhook");
+    } finally {
+      setIsTestingGoogleSheet(false);
     }
   };
 
@@ -567,6 +603,61 @@ export function SettingsSection() {
                 >
                   {showApolloKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
+              </div>
+            </div>
+
+            {/* Google Sheets Sync Integration (Apps Script) */}
+            <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground text-xs">Google Sheets Webhook (Apps Script)</span>
+                  <Badge variant={googleSheetWebhookInput ? "success" : "outline"}>
+                    {googleSheetWebhookInput ? "Configured" : "Not Configured"}
+                  </Badge>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isTestingGoogleSheet}
+                  onClick={handleTestGoogleSheet}
+                  className="h-6 text-[10px] gap-1"
+                >
+                  <Plug className="w-3 h-3" />
+                  <span>{isTestingGoogleSheet ? "Testing..." : "Test Webhook"}</span>
+                </Button>
+              </div>
+
+              <div>
+                <Input
+                  type="url"
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  value={googleSheetWebhookInput}
+                  onChange={(e) => setGoogleSheetWebhookInput(e.target.value)}
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <div>
+                  <p className="text-xs font-medium text-foreground">Auto-sync Discovered Leads</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Automatically push newly discovered candidate buyers into your Google Sheet upon run completion.
+                  </p>
+                </div>
+                <Switch
+                  checked={googleSheetAutoSyncInput}
+                  onCheckedChange={setGoogleSheetAutoSyncInput}
+                />
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-background/60 border border-border text-[11px] space-y-1">
+                <p className="font-semibold text-foreground">How to deploy Google Apps Script in 1 minute:</p>
+                <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                  <li>Create a new spreadsheet at <a href="https://sheets.new" target="_blank" rel="noreferrer" className="text-accent underline">sheets.new</a></li>
+                  <li>Click <strong>Extensions &gt; Apps Script</strong> and paste the script located in <code>scripts/google-sheets-apps-script.js</code></li>
+                  <li>Click <strong>Deploy &gt; New deployment &gt; Select type: Web app</strong></li>
+                  <li>Set <em>Execute as: Me</em> and <em>Who has access: Anyone</em>, then click Deploy and paste the Web app URL above.</li>
+                </ol>
               </div>
             </div>
           </Card>

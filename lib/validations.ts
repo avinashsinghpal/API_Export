@@ -212,6 +212,8 @@ export const WorkspaceSettingsSchema = z.object({
   emailSignature: z.string().optional(),
   geoapifyApiKey: z.string().optional(),
   googlePlacesApiKey: z.string().optional(),
+  googleSheetWebhookUrl: z.string().optional(),
+  googleSheetAutoSync: z.boolean().optional(),
   gmailRefreshToken: z.string().optional(),
   gmailConnectedEmail: z.string().optional(),
 });

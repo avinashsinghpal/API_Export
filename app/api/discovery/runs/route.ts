@@ -16,6 +16,7 @@ import { logger } from "@/lib/logger";
 import { prisma } from "@/lib/db";
 import { checkQuotaSafety } from "@/lib/quota-manager";
 import { checkGeoapifyBudget, estimateGeoapifyRequests } from "@/lib/geoapify-quota";
+import { syncLeadsToGoogleSheet } from "@/lib/google-sheets";
 
 export async function GET(req: NextRequest) {
   try {
@@ -404,6 +405,17 @@ export async function POST(req: NextRequest) {
           },
         })
         .catch(() => {});
+    }
+
+    // Auto-sync discovered leads to Google Sheet if configured
+    const settings = leadsStore.getSettings() as any;
+    if (discoveredLeads.length > 0 && settings.googleSheetAutoSync !== false) {
+      syncLeadsToGoogleSheet({
+        webhookUrl: settings.googleSheetWebhookUrl,
+        leads: discoveredLeads,
+      }).catch((syncErr) => {
+        logger.warn({ error: syncErr.message }, "Background Google Sheets auto-sync failed");
+      });
     }
 
     return NextResponse.json({

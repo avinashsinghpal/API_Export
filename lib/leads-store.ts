@@ -122,6 +122,8 @@ export interface WorkspaceSettings {
   autoStopOnBounce: boolean;
   bounceThresholdPct: number;
   emailSignature: string;
+  googleSheetWebhookUrl?: string;
+  googleSheetAutoSync?: boolean;
 }
 
 // In-memory persistent state (shared across API route requests in memory)
@@ -143,6 +145,8 @@ class LeadsDataStore {
     autoStopOnBounce: true,
     bounceThresholdPct: 5.0,
     emailSignature: "",
+    googleSheetWebhookUrl: process.env.GOOGLE_SHEET_WEBHOOK_URL || "",
+    googleSheetAutoSync: true,
   };
 
   private duplicatesBlockedCounter = 0;
