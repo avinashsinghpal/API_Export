@@ -112,6 +112,16 @@ export function DatabaseSection() {
   const createLeadMutation = useCreateLeadMutation();
   const enrichMutation = useEnrichLeadsMutation();
   const [isEnriching, setIsEnriching] = React.useState(false);
+  const [budgetStatus, setBudgetStatus] = React.useState<any>(null);
+
+  React.useEffect(() => {
+    fetch("/api/discovery/budget")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setBudgetStatus(data);
+      })
+      .catch(() => {});
+  }, []);
 
   const leads = data?.leads || [];
   const total = data?.total || 0;
@@ -173,15 +183,38 @@ export function DatabaseSection() {
     }
   };
 
-  // Polite Website Crawler Enrichment
+  // Polite Website Crawler Enrichment & Apollo Credit Enrichment
+  const [apolloConfirmOpen, setApolloConfirmOpen] = React.useState(false);
+  const selectedApolloLeads = React.useMemo(() => {
+    return leads.filter((l) => selectedIds.includes(l.id) && l.apolloPersonId);
+  }, [leads, selectedIds]);
+
   const handleEnrichSelected = async () => {
     if (selectedIds.length === 0) return;
+    if (selectedApolloLeads.length > 0) {
+      setApolloConfirmOpen(true);
+      return;
+    }
+    await executeEnrichment(false);
+  };
+
+  const executeEnrichment = async (revealPhone = false) => {
     setIsEnriching(true);
+    setApolloConfirmOpen(false);
     try {
-      const res = await enrichMutation.mutateAsync(selectedIds);
-      toast.success("Enrichment Complete!", {
-        description: res.message,
+      const res = await fetch("/api/leads/enrich", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leadIds: selectedIds, revealPhone }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Enrichment failed");
+      }
+      toast.success("Enrichment Complete!", {
+        description: data.message,
+      });
+      queryClient.invalidateQueries({ queryKey: ["leads"] });
       setSelectedIds([]);
     } catch (err: any) {
       toast.error(err.message || "Enrichment failed");
@@ -482,7 +515,13 @@ export function DatabaseSection() {
               className="h-7 text-xs gap-1 font-semibold text-accent border-accent/40 hover:bg-accent/10"
             >
               <Globe className="w-3 h-3 text-accent" />
-              <span>{isEnriching ? "Enriching..." : "Enrich Selected"}</span>
+              <span>
+                {isEnriching
+                  ? "Enriching..."
+                  : selectedApolloLeads.length > 0
+                  ? `Enrich with Apollo (${selectedApolloLeads.length} credits)`
+                  : "Enrich Selected"}
+              </span>
             </Button>
             <Button
               size="sm"
@@ -644,6 +683,13 @@ export function DatabaseSection() {
                           <Badge variant="secondary" className="capitalize text-[10px] py-0 px-1.5">
                             {lead.source === "GEOAPIFY" ? "Geoapify (OSM)" : lead.source}
                           </Badge>
+                          {lead.apolloPersonId && (
+                            <div>
+                              <Badge variant="outline" className="text-[9px] py-0 px-1 font-mono text-blue-400 border-blue-500/30">
+                                Needs enrichment
+                              </Badge>
+                            </div>
+                          )}
                           {lead.product && (
                             <div className="text-[10px] font-medium text-accent truncate max-w-[120px]">
                               📦 {lead.product}
@@ -1108,6 +1154,48 @@ export function DatabaseSection() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Apollo Enrichment Confirmation Dialog */}
+      <Dialog open={apolloConfirmOpen} onOpenChange={setApolloConfirmOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-accent" />
+              <span>Confirm Apollo Email Enrichment</span>
+            </DialogTitle>
+            <DialogDescription>
+              You have selected {selectedApolloLeads.length} lead(s) discovered via Apollo.io.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="p-3 rounded-lg bg-secondary/50 border border-border space-y-1">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Selected Apollo Leads:</span>
+                <span className="font-mono font-bold text-foreground">{selectedApolloLeads.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Credit Cost (Email Reveal):</span>
+                <span className="font-mono font-bold text-accent">{selectedApolloLeads.length} credit(s)</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Remaining Monthly Budget:</span>
+                <span className="font-mono text-foreground">{budgetStatus?.apollo?.remaining ?? 500} credits</span>
+              </div>
+            </div>
+            <p className="text-muted-foreground text-[11px]">
+              Revealing emails will query Apollo&apos;s Bulk Match API and run syntax/MX validation. Non-Apollo leads will be enriched via the website crawler at zero credit cost.
+            </p>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setApolloConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="accent" onClick={() => executeEnrichment(false)} className="font-semibold">
+              Reveal Emails ({selectedApolloLeads.length} credits)
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -192,6 +192,7 @@ export function SettingsSection() {
   const [isTestingGoogleSheet, setIsTestingGoogleSheet] = React.useState(false);
   const [providerStatuses, setProviderStatuses] = React.useState<any[]>([]);
   const [geoapifyCredits, setGeoapifyCredits] = React.useState<any>(null);
+  const [apolloCredits, setApolloCredits] = React.useState<any>(null);
 
   React.useEffect(() => {
     fetch("/api/settings")
@@ -199,11 +200,13 @@ export function SettingsSection() {
       .then((data) => {
         if (data) {
           if (data.settings?.geoapifyApiKey) setGeoapifyKeyInput(data.settings.geoapifyApiKey);
+          if (data.settings?.apolloApiKey) setApolloKeyInput(data.settings.apolloApiKey);
           if (data.settings?.googlePlacesApiKey) setGoogleKeyInput(data.settings.googlePlacesApiKey);
           if (data.settings?.googleSheetWebhookUrl) setGoogleSheetWebhookInput(data.settings.googleSheetWebhookUrl);
           if (data.settings?.googleSheetAutoSync !== undefined) setGoogleSheetAutoSyncInput(data.settings.googleSheetAutoSync);
           if (data.providerStatus) setProviderStatuses(data.providerStatus);
           if (data.geoapifyCreditsToday) setGeoapifyCredits(data.geoapifyCreditsToday);
+          if (data.apolloCreditsMonth) setApolloCredits(data.apolloCreditsMonth);
         }
       })
       .catch(() => {});
@@ -216,6 +219,7 @@ export function SettingsSection() {
       await updateSettingsMutation.mutateAsync({
         ...settingsForm,
         geoapifyApiKey: geoapifyKeyInput,
+        apolloApiKey: apolloKeyInput,
         googlePlacesApiKey: googleKeyInput,
         googleSheetWebhookUrl: googleSheetWebhookInput,
         googleSheetAutoSync: googleSheetAutoSyncInput,
@@ -578,7 +582,12 @@ export function SettingsSection() {
             {/* Apollo API Key */}
             <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-foreground text-xs">Apollo.io API Key (B2B Directory)</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground text-xs">Apollo.io API Key (B2B Directory)</span>
+                  <Badge variant={apolloKeyInput && !apolloKeyInput.includes("••••") ? "success" : "outline"}>
+                    {apolloCredits?.remaining !== undefined ? `${apolloCredits.remaining} / ${apolloCredits.limit} credits` : "Configured"}
+                  </Badge>
+                </div>
                 <Button
                   variant="outline"
                   size="sm"
@@ -604,6 +613,9 @@ export function SettingsSection() {
                   {showApolloKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Search is 100% free (0 credits). Person email reveals cost 1 credit per lead. Monthly credit limit: {apolloCredits?.limit || 500} credits.
+              </p>
             </div>
 
             {/* Google Sheets Sync Integration (Apps Script) */}

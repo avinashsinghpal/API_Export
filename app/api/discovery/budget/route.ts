@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
 import { getGeoapifyBudgetStatus, estimateGeoapifyRequests } from "@/lib/geoapify-quota";
+import { getApolloBudgetStatus } from "@/lib/apollo-quota";
 import { getQuotaStatus } from "@/lib/quota-manager";
 import { isProviderConfigured } from "@/lib/providers/registry";
 import { DiscoverySearchInputSchema } from "@/lib/validations";
@@ -9,17 +10,26 @@ export async function GET(req: NextRequest) {
   try {
     await requireAuth(req);
 
-    const [geoapifyStatus, googleStatus, geoapifyConfigured, googleConfigured] = await Promise.all([
+    const [geoapifyStatus, apolloStatus, googleStatus, geoapifyConfigured, googleConfigured, apolloConfigured] = await Promise.all([
       getGeoapifyBudgetStatus(),
+      getApolloBudgetStatus(),
       getQuotaStatus("google_places"),
       isProviderConfigured("geoapify"),
       isProviderConfigured("google_places"),
+      isProviderConfigured("apollo"),
     ]);
 
     return NextResponse.json({
       overture: {
         configured: true,
         free: true,
+      },
+      apollo: {
+        ...apolloStatus,
+        configured: apolloConfigured,
+        free: false,
+        searchCredits: 0,
+        enrichCreditCost: 1,
       },
       geoapify: {
         ...geoapifyStatus,

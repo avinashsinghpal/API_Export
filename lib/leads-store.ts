@@ -33,6 +33,7 @@ export interface StoredLead {
   callNotes?: string;
   notes?: string;
   needsWebsiteResearch?: boolean;
+  apolloPersonId?: string;
   createdAt: string;
   updatedAt: string;
   isDeleted: boolean;
@@ -191,6 +192,7 @@ class LeadsDataStore {
             called: l.called,
             callNotes: l.callNotes || undefined,
             notes: l.notes || undefined,
+            apolloPersonId: (l as any).apolloPersonId || undefined,
             createdAt: l.createdAt.toISOString(),
             updatedAt: l.updatedAt.toISOString(),
             isDeleted: false,
@@ -364,6 +366,7 @@ class LeadsDataStore {
       callNotes: lead.callNotes || "",
       notes: lead.notes || "",
       needsWebsiteResearch: lead.needsWebsiteResearch ?? false,
+      apolloPersonId: lead.apolloPersonId || undefined,
       createdAt: now,
       updatedAt: now,
       isDeleted: false,
@@ -397,6 +400,7 @@ class LeadsDataStore {
           emailStatus: newLead.emailStatus,
           called: newLead.called,
           callNotes: newLead.callNotes,
+          apolloPersonId: newLead.apolloPersonId,
         },
         create: {
           id: newLead.id,
@@ -422,6 +426,7 @@ class LeadsDataStore {
           emailStatus: newLead.emailStatus,
           called: newLead.called,
           callNotes: newLead.callNotes,
+          apolloPersonId: newLead.apolloPersonId,
         },
       }).catch(() => {});
     }

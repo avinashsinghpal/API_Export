@@ -88,7 +88,21 @@ ExportLeads supports free B2B discovery powered by OpenStreetMap via the Geoapif
    On the free plan, attribution is required. ExportLeads automatically renders this in the discovery interface:
    > *Data © OpenStreetMap contributors — Powered by Geoapify*
 
-### 2.2 Google Places API (New) — Optional
+### 2.3 Apollo.io B2B Intelligence & Prospecting — Credit-Safe Prospecting
+ExportLeads integrates Apollo.io's API for verified B2B buyer and decision-maker prospecting across the United States:
+1. Obtain an API key from Apollo.io (Settings > Integrations > API Keys).
+2. Configure in `.env.local` or directly in the UI under **Settings > Integrations**:
+   ```bash
+   APOLLO_API_KEY="your_apollo_api_key_here"
+   APOLLO_MONTHLY_CREDIT_LIMIT="500" # Default 500 email reveal credits/month
+   ```
+3. **Credit Safety & Workflow Blueprint:**
+   - **Discovery Search is 100% Free (0 credits):** Queries `POST /api/v1/mixed_people/api_search` using `x-api-key` header with title filters derived dynamically from target buyer types and locations (`["United States"]`, state/city).
+   - **Selective Email Enrichment (1 credit/contact):** Discovered leads are tagged `"Needs enrichment"`. Only when you explicitly click **"Enrich with Apollo"** in the Leads Database are contacts enriched via `POST /api/v1/people/bulk_match` in batches of up to 10.
+   - **Budget Safeguards:** Monthly credit usage is tracked in SQLite (`apiUsage`). If the monthly limit would be exceeded, enrichment is automatically blocked before incurring unexpected billing.
+   - **Re-runnable & Scheduled Searches:** Save target discovery parameters with a schedule selector (None, Daily, Weekly) to continuously discover and deduplicate net-new buyer leads in the background.
+
+### 2.4 Google Places API (New) — Optional
 Google Places is supported alongside Geoapify for exporters who already have a Google Cloud billing account:
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/).
 2. Create a project, enable **Places API (New)**, and generate an API key.

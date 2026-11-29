@@ -52,6 +52,8 @@ export interface Lead {
   called?: boolean;
   callNotes?: string;
   needsWebsiteResearch?: boolean;
+  apolloPersonId?: string;
+  needsEnrichment?: boolean;
 }
 
 export interface DiscoveryFunnelStats {

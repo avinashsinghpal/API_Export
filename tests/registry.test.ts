@@ -68,9 +68,10 @@ describe("Provider Registry (Task 3)", () => {
   it("returns provider status list for UI", async () => {
     delete process.env.GEOAPIFY_API_KEY;
     delete process.env.GOOGLE_PLACES_API_KEY;
+    delete process.env.APOLLO_API_KEY;
 
     const status = await getProviderStatus();
-    expect(status).toHaveLength(3);
+    expect(status).toHaveLength(4);
 
     const overture = status.find((s) => s.id === "overture");
     expect(overture?.free).toBe(true);
@@ -80,5 +81,9 @@ describe("Provider Registry (Task 3)", () => {
     expect(geoapify?.free).toBe(true);
     expect(geoapify?.configured).toBe(false);
     expect(geoapify?.note).toContain("Add GEOAPIFY_API_KEY");
+
+    const apollo = status.find((s) => s.id === "apollo");
+    expect(apollo?.free).toBe(false);
+    expect(apollo?.configured).toBe(false);
   });
 });

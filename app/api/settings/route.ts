@@ -4,6 +4,7 @@ import { WorkspaceSettingsSchema } from "@/lib/validations";
 import { leadsStore } from "@/lib/leads-store";
 import { prisma } from "@/lib/db";
 import { getGeoapifyBudgetStatus } from "@/lib/geoapify-quota";
+import { getApolloBudgetStatus } from "@/lib/apollo-quota";
 import { getProviderStatus } from "@/lib/providers/registry";
 
 function maskKey(key?: string | null): string {
@@ -24,12 +25,14 @@ export async function GET(req: NextRequest) {
     }
 
     const geoapifyKey = process.env.GEOAPIFY_API_KEY || dbSetting?.geoapifyApiKey;
+    const apolloKey = process.env.APOLLO_API_KEY || dbSetting?.apolloApiKey;
     const googleKey = process.env.GOOGLE_PLACES_API_KEY || dbSetting?.googlePlacesApiKey;
     const googleSheetWebhookUrl = process.env.GOOGLE_SHEET_WEBHOOK_URL || dbSetting?.googleSheetWebhookUrl || settings.googleSheetWebhookUrl;
     const googleSheetAutoSync = dbSetting?.googleSheetAutoSync !== undefined ? dbSetting.googleSheetAutoSync : settings.googleSheetAutoSync;
 
-    const [budgetStatus, providerStatuses] = await Promise.all([
+    const [budgetStatus, apolloBudget, providerStatuses] = await Promise.all([
       getGeoapifyBudgetStatus(),
+      getApolloBudgetStatus(),
       getProviderStatus(),
     ]);
 
@@ -37,6 +40,7 @@ export async function GET(req: NextRequest) {
       settings: {
         ...settings,
         geoapifyApiKey: maskKey(geoapifyKey),
+        apolloApiKey: maskKey(apolloKey),
         googlePlacesApiKey: maskKey(googleKey),
         googleSheetWebhookUrl: googleSheetWebhookUrl || "",
         googleSheetAutoSync: googleSheetAutoSync !== false,
@@ -47,6 +51,12 @@ export async function GET(req: NextRequest) {
         used: budgetStatus.used,
         remaining: budgetStatus.remaining,
         resetsAt: budgetStatus.resetsAt,
+      },
+      apolloCreditsMonth: {
+        limit: apolloBudget.limit,
+        used: apolloBudget.used,
+        remaining: apolloBudget.remaining,
+        resetsAt: apolloBudget.resetsAt,
       },
     });
   } catch (err: any) {
@@ -72,6 +82,13 @@ export async function PUT(req: NextRequest) {
           validated.geoapifyApiKey.trim().length >= 5
         ) {
           updateData.geoapifyApiKey = validated.geoapifyApiKey.trim();
+        }
+        if (
+          validated.apolloApiKey &&
+          !validated.apolloApiKey.includes("••••") &&
+          validated.apolloApiKey.trim().length >= 5
+        ) {
+          updateData.apolloApiKey = validated.apolloApiKey.trim();
         }
         if (
           validated.googlePlacesApiKey &&

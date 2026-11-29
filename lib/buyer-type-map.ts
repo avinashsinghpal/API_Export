@@ -5,6 +5,7 @@ export interface BuyerTypeConfig {
   overtureTaxonomies?: string[];
   overtureBasicCategories?: string[];
   nameRegex?: string;
+  apolloTitles?: string[];
 }
 
 export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
@@ -14,6 +15,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["importer", "import_export_service", "wholesaler"],
     overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
     nameRegex: "(?i)(import|trading|international|consignee)",
+    apolloTitles: ["Import Manager", "Importer", "Director of Imports", "Purchasing Director", "Procurement Manager"],
   },
   "Wholesalers": {
     categories: ["commercial.wholesale"],
@@ -21,6 +23,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["wholesaler", "furniture_wholesaler", "supplier_or_distributor"],
     overtureBasicCategories: ["wholesaler", "supplier_or_distributor"],
     nameRegex: "(?i)(wholesale|distributor|trading|supply|b2b)",
+    apolloTitles: ["Wholesale Buyer", "Purchasing Manager", "Category Manager", "Merchandising Manager", "Owner"],
   },
   "Retailers": {
     categories: ["commercial"],
@@ -28,6 +31,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["specialty_store", "gift_shop", "home_decor_store"],
     overtureBasicCategories: ["specialty_store"],
     nameRegex: "(?i)(boutique|retail|shop|market|store)",
+    apolloTitles: ["Store Owner", "Retail Buyer", "Boutique Owner", "General Manager", "Purchaser"],
   },
   "Wellness Stores": {
     categories: ["healthcare.alternative", "sport.fitness"],
@@ -35,6 +39,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["wellness_service", "health_and_wellness_club", "spiritual_items_store"],
     overtureBasicCategories: ["wellness_service"],
     nameRegex: "(?i)(wellness|holistic|sound healing|reiki|spa|therapy)",
+    apolloTitles: ["Spa Director", "Wellness Director", "Studio Owner", "Holistic Practitioner", "Buyer"],
   },
   "Distributors": {
     categories: ["commercial.wholesale"],
@@ -42,6 +47,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["supplier_or_distributor", "wholesaler", "import_export_service"],
     overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
     nameRegex: "(?i)(distribut|supply|trading|logistics|depot)",
+    apolloTitles: ["Distribution Manager", "Director of Procurement", "Supply Chain Manager", "VP Procurement"],
   },
   "Showrooms": {
     categories: ["commercial.interior_decoration", "commercial.houseware", "commercial.furniture"],
@@ -49,6 +55,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["home_decor_store", "furniture_store", "furniture_accessory_store"],
     overtureBasicCategories: ["furniture_store", "specialty_store"],
     nameRegex: "(?i)(showroom|design studio|home goods|gallery|interior)",
+    apolloTitles: ["Showroom Director", "Interior Designer", "Showroom Manager", "Gallery Director", "Curator"],
   },
   "Yoga Studios": {
     categories: ["sport.fitness"],
@@ -56,6 +63,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["yoga_studio", "meditation_center"],
     overtureBasicCategories: ["wellness_service"],
     nameRegex: "(?i)(yoga|meditation|prana|zen|mindful)",
+    apolloTitles: ["Studio Owner", "Founder", "Managing Director", "Retail Coordinator"],
   },
   "Metaphysical Shops": {
     categories: ["commercial.gift_and_souvenir", "commercial"],
@@ -63,6 +71,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["religious_and_spiritual_goods_store", "spiritual_items_store", "gift_shop"],
     overtureBasicCategories: ["specialty_store", "gift_shop"],
     nameRegex: "(?i)(crystal|metaphysical|spiritual|tarot|new age|chakra|esoteric)",
+    apolloTitles: ["Shop Owner", "Proprietor", "Inventory Buyer", "Store Manager"],
   },
   "Gift Shops": {
     categories: ["commercial.gift_and_souvenir"],
@@ -70,6 +79,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["gift_shop", "flowers_and_gifts_store", "souvenir_store", "corporate_gift_supplier"],
     overtureBasicCategories: ["gift_shop", "flowers_and_gifts_store"],
     nameRegex: "(?i)(gift|souvenir|novelty|present|curio|craft)",
+    apolloTitles: ["Gift Shop Owner", "Merchandise Buyer", "Buyer", "Store Manager"],
   },
   "Himalayan Import Stores": {
     categories: ["commercial"],
@@ -77,6 +87,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["specialty_store", "gift_shop", "importer"],
     overtureBasicCategories: ["specialty_store", "supplier_or_distributor"],
     nameRegex: "(?i)(himalayan|tibetan|nepal|singing bowl|buddhist|ethnic)",
+    apolloTitles: ["Owner", "Founder", "Managing Partner", "Import Buyer"],
   },
   "Home Decor Shops": {
     categories: ["commercial.interior_decoration", "commercial.houseware"],
@@ -84,6 +95,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     overtureTaxonomies: ["home_decor_store", "furniture_accessory_store", "b2b_furniture_and_housewares"],
     overtureBasicCategories: ["furniture_store", "specialty_store"],
     nameRegex: "(?i)(decor|home goods|interior|furnishing|handicraft|acoustic)",
+    apolloTitles: ["Interior Designer", "Home Decor Buyer", "Creative Director", "Owner", "Principal"],
   },
 };
 
@@ -165,4 +177,18 @@ export function getAllConfiguredOvertureTaxonomies(): string[] {
     }
   }
   return Array.from(all);
+}
+
+export function getApolloTitlesForBuyerTypes(buyerTypes: string[]): string[] {
+  const titles = new Set<string>();
+  for (const bt of buyerTypes) {
+    const config = getBuyerTypeConfig(bt);
+    if (config.apolloTitles) {
+      config.apolloTitles.forEach((t) => titles.add(t));
+    }
+  }
+  if (titles.size === 0) {
+    return ["Buyer", "Purchasing Manager", "Procurement Director", "Owner"];
+  }
+  return Array.from(titles);
 }

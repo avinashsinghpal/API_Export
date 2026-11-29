@@ -54,10 +54,11 @@ export async function getConfiguredProviders(): Promise<DiscoveryProvider[]> {
   const overtureConfigured = await isProviderConfigured("overture");
   const geoapifyConfigured = await isProviderConfigured("geoapify");
   const googleConfigured = await isProviderConfigured("google_places");
+  const apolloConfigured = await isProviderConfigured("apollo");
 
   const configured: DiscoveryProvider[] = [];
 
-  // Default order: overture (free, no API key), then geoapify (free OSM), then google_places
+  // Default order: overture (free, no API key), then geoapify (free OSM), then google_places, then apollo
   if (overtureConfigured) {
     configured.push(providerInstances.overture);
   }
@@ -66,6 +67,9 @@ export async function getConfiguredProviders(): Promise<DiscoveryProvider[]> {
   }
   if (googleConfigured) {
     configured.push(providerInstances.google_places);
+  }
+  if (apolloConfigured) {
+    configured.push(providerInstances.apollo);
   }
 
   return configured;
@@ -80,9 +84,10 @@ export async function getProviderStatus(): Promise<
     note?: string;
   }>
 > {
-  const [geoapifyConfigured, googleConfigured] = await Promise.all([
+  const [geoapifyConfigured, googleConfigured, apolloConfigured] = await Promise.all([
     isProviderConfigured("geoapify"),
     isProviderConfigured("google_places"),
+    isProviderConfigured("apollo"),
   ]);
 
   return [
@@ -106,6 +111,13 @@ export async function getProviderStatus(): Promise<
       configured: googleConfigured,
       free: false,
       note: googleConfigured ? "Ready" : "Add GOOGLE_PLACES_API_KEY in .env.local",
+    },
+    {
+      id: "apollo",
+      name: "Apollo.io B2B Intelligence",
+      configured: apolloConfigured,
+      free: false,
+      note: apolloConfigured ? "Ready (Uses credits for email reveal)" : "Add APOLLO_API_KEY in .env.local",
     },
   ];
 }

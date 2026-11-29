@@ -37,6 +37,7 @@ model Lead {
   notes                 String?
   called                Boolean   @default(false)
   callNotes             String?
+  apolloPersonId        String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -100,6 +101,22 @@ model Suppression {
   createdAt     DateTime @default(now())
 }
 
+model SavedSearch {
+  id          String    @id @default(cuid())
+  workspaceId String    @default("default-workspace")
+  name        String
+  input       String    // JSON string of DiscoverySearchInput
+  providers   String    // JSON array of provider names e.g. ["apollo", "overture"]
+  schedule    String    @default("none") // "none" | "daily" | "weekly"
+  lastRunAt   DateTime?
+  lastLeadsFound Int    @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId])
+  @@index([schedule])
+}
+
 model ActivityLog {
   id         String   @id @default(cuid())
   action     String
@@ -120,6 +137,7 @@ model Setting {
   googlePlacesApiKey String?
   geminiApiKey       String?
   geoapifyApiKey     String?
+  apolloApiKey       String?
   googleSheetWebhookUrl String?
   googleSheetAutoSync   Boolean  @default(true)
   gmailRefreshToken  String?

@@ -95,6 +95,7 @@ export const RawLeadSchema = z.object({
   overtureConfidence: z.number().optional(),
   basicCategory: z.string().optional(),
   taxonomyPrimary: z.string().optional(),
+  apolloPersonId: z.string().optional(),
 });
 
 export type RawLead = z.infer<typeof RawLeadSchema>;
@@ -211,6 +212,7 @@ export const WorkspaceSettingsSchema = z.object({
   bounceThresholdPct: z.number().min(1).max(20),
   emailSignature: z.string().optional(),
   geoapifyApiKey: z.string().optional(),
+  apolloApiKey: z.string().optional(),
   googlePlacesApiKey: z.string().optional(),
   googleSheetWebhookUrl: z.string().optional(),
   googleSheetAutoSync: z.boolean().optional(),
