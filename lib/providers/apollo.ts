@@ -3,6 +3,16 @@ import { RawLead, DiscoverySearchInput } from "../validations";
 import { logger } from "../logger";
 import { getApolloTitlesForBuyerTypes, getBuyerTypeConfig } from "../buyer-type-map";
 
+let apolloPlanInaccessible = false;
+
+export function isApolloPlanInaccessible(): boolean {
+  return apolloPlanInaccessible;
+}
+
+export function resetApolloPlanInaccessible(): void {
+  apolloPlanInaccessible = false;
+}
+
 /**
  * ApolloProvider implements B2B intelligence search using Apollo.io's POST /api/v1/mixed_people/api_search.
  * Search consumes 0 Apollo credits. Results include Apollo person id for subsequent selective email enrichment.
@@ -40,6 +50,11 @@ export class ApolloProvider implements DiscoveryProvider {
   }
 
   public async *search(input: DiscoverySearchInput): AsyncIterable<RawLead> {
+    if (apolloPlanInaccessible) {
+      logger.info({ provider: this.id }, "Apollo provider skipped: account requires a paid plan");
+      return;
+    }
+
     const apiKey = process.env.APOLLO_API_KEY;
 
     logger.info({ provider: this.id, product: input.product }, "Querying Apollo.io buyer search");
@@ -103,13 +118,21 @@ export class ApolloProvider implements DiscoveryProvider {
 
       if (!res.ok) {
         const bodyText = await res.text().catch(() => "");
+        let errorCode = "";
         let errorMsg = `Apollo.io API error (HTTP ${res.status})`;
         try {
           const parsed = JSON.parse(bodyText);
+          errorCode = parsed.error_code || parsed.error_details?.code || "";
           if (parsed.error) {
             errorMsg = `Apollo.io: ${parsed.error}`;
           }
         } catch {}
+
+        if (res.status === 403 && (errorCode === "API_INACCESSIBLE" || bodyText.includes("API_INACCESSIBLE"))) {
+          apolloPlanInaccessible = true;
+          throw new Error("Apollo API requires a paid Apollo plan");
+        }
+
         throw new Error(errorMsg);
       }
 

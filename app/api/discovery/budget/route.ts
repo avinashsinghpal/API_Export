@@ -4,6 +4,7 @@ import { getGeoapifyBudgetStatus, estimateGeoapifyRequests } from "@/lib/geoapif
 import { getApolloBudgetStatus } from "@/lib/apollo-quota";
 import { getQuotaStatus } from "@/lib/quota-manager";
 import { isProviderConfigured } from "@/lib/providers/registry";
+import { isApolloPlanInaccessible } from "@/lib/providers/apollo";
 import { DiscoverySearchInputSchema } from "@/lib/validations";
 
 export async function GET(req: NextRequest) {
@@ -26,7 +27,9 @@ export async function GET(req: NextRequest) {
       },
       apollo: {
         ...apolloStatus,
-        configured: apolloConfigured,
+        configured: apolloConfigured && !isApolloPlanInaccessible(),
+        badge: isApolloPlanInaccessible() ? "Needs paid plan" : undefined,
+        needsPaidPlan: isApolloPlanInaccessible(),
         free: false,
         searchCredits: 0,
         enrichCreditCost: 1,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { ApolloProvider } from "@/lib/providers/apollo";
+import { ApolloProvider, resetApolloPlanInaccessible, isApolloPlanInaccessible } from "@/lib/providers/apollo";
 import { apolloBulkMatch } from "@/lib/providers/apollo-enrich";
 import { checkApolloBudget, incrementApolloUsage, getApolloBudgetStatus } from "@/lib/apollo-quota";
 import { isProviderConfigured, getConfiguredProviders, getProviderStatus } from "@/lib/providers/registry";
@@ -9,6 +9,7 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    resetApolloPlanInaccessible();
     process.env = { ...originalEnv };
   });
 
@@ -196,14 +197,20 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
       expect(results[0].company).toBe("Retried Wellness Co");
     });
 
-    it("surfaces non-2xx errors like 403 plan restriction", async () => {
+    it("handles 403 API_INACCESSIBLE: throws 'Apollo API requires a paid Apollo plan', sets flag, skips subsequent searches, and updates getProviderStatus() badge", async () => {
+      resetApolloPlanInaccessible();
       process.env.APOLLO_API_KEY = "test_apollo_key_123456";
 
-      vi.spyOn(global, "fetch").mockResolvedValueOnce({
+      const mock403 = {
+        error: "The api/v1/mixed_people/api_search API is not included in your Free plan",
+        error_code: "API_INACCESSIBLE",
+      };
+
+      const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue({
         ok: false,
         status: 403,
-        text: async () => JSON.stringify({ error: "The api/v1/mixed_people/api_search API is not included in your Free plan" }),
-        clone: () => ({ text: async () => JSON.stringify({ error: "The api/v1/mixed_people/api_search API is not included in your Free plan" }) }),
+        text: async () => JSON.stringify(mock403),
+        clone: () => ({ text: async () => JSON.stringify(mock403) }),
       } as any);
 
       const provider = new ApolloProvider();
@@ -215,7 +222,30 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
           providers: ["apollo"],
           resultCap: 5,
         })) {}
-      }).rejects.toThrow("The api/v1/mixed_people/api_search API is not included in your Free plan");
+      }).rejects.toThrow("Apollo API requires a paid Apollo plan");
+
+      expect(isApolloPlanInaccessible()).toBe(true);
+
+      // Verify subsequent searches skip Apollo immediately without hitting fetch
+      fetchSpy.mockClear();
+      const results: any[] = [];
+      for await (const lead of provider.search({
+        product: "Singing Bowls",
+        country: "United States",
+        buyerTypes: ["Wholesalers"],
+        providers: ["apollo"],
+        resultCap: 5,
+      })) {
+        results.push(lead);
+      }
+      expect(results).toHaveLength(0);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Verify getProviderStatus() shows "Needs paid plan" on the Apollo badge
+      const statuses = await getProviderStatus();
+      const apolloStatus = statuses.find((s) => s.id === "apollo");
+      expect(apolloStatus?.badge).toBe("Needs paid plan");
+      expect(apolloStatus?.note).toBe("Needs paid plan");
     });
   });
 

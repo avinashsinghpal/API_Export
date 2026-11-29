@@ -15,6 +15,7 @@ import { prisma } from "@/lib/db";
 import { checkQuotaSafety } from "@/lib/quota-manager";
 import { checkGeoapifyBudget, estimateGeoapifyRequests } from "@/lib/geoapify-quota";
 import { syncLeadsToGoogleSheet } from "@/lib/google-sheets";
+import { isApolloPlanInaccessible } from "@/lib/providers/apollo";
 
 export async function executeDiscoveryRun(
   workspaceId: string,
@@ -316,6 +317,10 @@ export async function executeDiscoveryRun(
       } catch (err: any) {
         logger.warn({ provider: provider.id, error: err.message }, "Provider error during discovery search");
         await leadsStore.addRunLog(runId, "WARN", `Provider ${provider.name} warning: ${err.message}`);
+        if (provider.id === "apollo" && (isApolloPlanInaccessible() || err.message?.includes("paid Apollo plan"))) {
+          // Skip Apollo for any remaining cities in this run
+          providersToRun = providersToRun.filter((p) => p.id !== "apollo");
+        }
       }
     }
   }

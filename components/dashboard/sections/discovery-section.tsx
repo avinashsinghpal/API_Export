@@ -63,7 +63,7 @@ export function DiscoverySection() {
   const [excludeBrands, setExcludeBrands] = React.useState(true);
   const [keepNoContact, setKeepNoContact] = React.useState(false);
   const [budgetStatus, setBudgetStatus] = React.useState<{
-    apollo?: { limit: number; remaining: number; configured: boolean };
+    apollo?: { limit: number; remaining: number; configured: boolean; badge?: string; needsPaidPlan?: boolean };
     geoapify?: { limit: number; used: number; remaining: number; configured: boolean };
     google_places?: { limit: number; remaining: number; configured: boolean };
     overture?: { configured: boolean; free: boolean };
@@ -521,12 +521,20 @@ export function DiscoverySection() {
                         />
                         <span className="text-xs font-bold text-foreground">Apollo.io</span>
                       </div>
-                      <Badge variant="accent" className="text-[10px]">0 Credits</Badge>
+                      {budgetStatus.apollo?.badge === "Needs paid plan" ? (
+                        <Badge variant="destructive" className="text-[10px]">Needs paid plan</Badge>
+                      ) : (
+                        <Badge variant="accent" className="text-[10px]">0 Credits</Badge>
+                      )}
                     </div>
                     <p className="text-[10px] text-muted-foreground pl-6">
                       B2B Verified People • Search is free
                     </p>
-                    {budgetStatus.apollo?.configured ? (
+                    {budgetStatus.apollo?.badge === "Needs paid plan" ? (
+                      <p className="text-[10px] text-destructive mt-1 pl-6 font-mono">
+                        Requires a paid Apollo plan
+                      </p>
+                    ) : budgetStatus.apollo?.configured ? (
                       <p className="text-[10px] text-accent mt-1 pl-6 font-mono">
                         {budgetStatus.apollo.remaining ?? 500} email enrich credits
                       </p>

@@ -1,7 +1,7 @@
 import { DiscoveryProvider } from "./types";
 import { GooglePlacesProvider } from "./google-places";
 import { GeoapifyProvider } from "./geoapify";
-import { ApolloProvider } from "./apollo";
+import { ApolloProvider, isApolloPlanInaccessible } from "./apollo";
 import { OvertureProvider } from "./overture";
 import { prisma } from "../db";
 
@@ -82,6 +82,7 @@ export async function getProviderStatus(): Promise<
     configured: boolean;
     free: boolean;
     note?: string;
+    badge?: string;
   }>
 > {
   const [geoapifyConfigured, googleConfigured, apolloConfigured] = await Promise.all([
@@ -89,6 +90,8 @@ export async function getProviderStatus(): Promise<
     isProviderConfigured("google_places"),
     isProviderConfigured("apollo"),
   ]);
+
+  const apolloNeedsPaidPlan = isApolloPlanInaccessible();
 
   return [
     {
@@ -117,7 +120,12 @@ export async function getProviderStatus(): Promise<
       name: "Apollo.io B2B Intelligence",
       configured: apolloConfigured,
       free: false,
-      note: apolloConfigured ? "Ready (Uses credits for email reveal)" : "Add APOLLO_API_KEY in .env.local",
+      badge: apolloNeedsPaidPlan ? "Needs paid plan" : undefined,
+      note: apolloNeedsPaidPlan
+        ? "Needs paid plan"
+        : apolloConfigured
+          ? "Ready (Uses credits for email reveal)"
+          : "Add APOLLO_API_KEY in .env.local",
     },
   ];
 }
