@@ -17,15 +17,20 @@ export interface GeminiClassificationInput {
   modelName?: string;
 }
 
+let cachedGeminiModel: string | null = null;
+
+export function resetGeminiModelCache(): void {
+  cachedGeminiModel = null;
+}
+
 /**
- * Calls Gemini 1.5 Flash using official Google GenAI SDK with structured JSON mode,
- * rate limiting, exponential backoff retries, and strict company-only data privacy.
+ * Calls Gemini using official Google GenAI SDK with structured JSON mode,
+ * multi-model fallback, rate limiting, and strict company-only data privacy.
  */
 export async function classifyLeadWithGemini(
   input: GeminiClassificationInput
 ): Promise<GeminiClassificationOutput> {
   const apiKey = input.apiKey || process.env.GEMINI_API_KEY;
-  const modelName = input.modelName || process.env.GEMINI_MODEL || "gemini-1.5-flash";
   const domain = input.domain || (input.website ? normalizeDomain(input.website) : "");
 
   // Safe public company text (capped at 1500 chars, no personal PII)
@@ -35,21 +40,38 @@ export async function classifyLeadWithGemini(
     .slice(0, 1500);
 
   if (apiKey && apiKey.length > 10 && !apiKey.includes("demo") && !apiKey.includes("mock") && !apiKey.includes("your-gemini")) {
-    let retries = 2;
-    let delay = 1000;
+    const candidateModels = Array.from(
+      new Set(
+        [
+          input.modelName,
+          cachedGeminiModel,
+          process.env.GEMINI_MODEL,
+          "gemini-2.0-flash",
+          "gemini-1.5-flash",
+          "gemini-2.5-flash",
+          "gemini-1.5-flash-latest",
+          "gemini-1.5-pro",
+        ].filter(Boolean) as string[]
+      )
+    );
 
-    while (retries >= 0) {
-      try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.1,
-          },
-        });
+    for (const currentModel of candidateModels) {
+      let retries = 1;
+      let delay = 1000;
+      let is404 = false;
 
-        const prompt = `You are a strict international B2B trade intelligence classifier assisting an Indian manufacturer and exporter of ${input.product || "Tibetan Singing Bowls, bells, and acoustic decor"} (${input.category || "Home Decor"}).
+      while (retries >= 0) {
+        try {
+          const genAI = new GoogleGenerativeAI(apiKey);
+          const model = genAI.getGenerativeModel({
+            model: currentModel,
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
+            },
+          });
+
+          const prompt = `You are a strict international B2B trade intelligence classifier assisting an Indian manufacturer and exporter of ${input.product || "Tibetan Singing Bowls, bells, and acoustic decor"} (${input.category || "Home Decor"}).
 Classify the following company based solely on public commercial indicators. Determine if they are a genuine commercial B2B buyer (wholesaler, bulk distributor, commercial showroom, retail boutique) or an individual retail consumer.
 
 Company Name: ${input.company}
@@ -67,25 +89,37 @@ Output strictly valid JSON with this schema:
   "reasoning": "<concise explanation under 200 characters>"
 }`;
 
-        const result = await model.generateContent(prompt);
-        const text = result.response.text();
-        const parsedJson = JSON.parse(text);
+          const result = await model.generateContent(prompt);
+          const text = result.response.text();
+          const parsedJson = JSON.parse(text);
 
-        const validated = GeminiClassificationSchema.parse(parsedJson);
-        return validated;
-      } catch (err: any) {
-        if (err.message?.includes("429") || err.message?.includes("quota")) {
-          retries--;
-          if (retries >= 0) {
-            await new Promise((r) => setTimeout(r, delay));
-            delay *= 2;
-            continue;
+          const validated = GeminiClassificationSchema.parse(parsedJson);
+          cachedGeminiModel = currentModel;
+          return validated;
+        } catch (err: any) {
+          const msg = err?.message || "";
+          if (msg.includes("404") || msg.includes("not found") || msg.includes("is not supported")) {
+            logger.info({ model: currentModel }, `Gemini model ${currentModel} not available (404), trying fallback...`);
+            is404 = true;
+            break;
           }
+          if (msg.includes("429") || msg.includes("quota")) {
+            retries--;
+            if (retries >= 0) {
+              await new Promise((r) => setTimeout(r, delay));
+              delay *= 2;
+              continue;
+            }
+          }
+          logger.warn(
+            { error: msg, company: input.company, model: currentModel },
+            "Gemini API request failed or timed out, applying heuristic classifier"
+          );
+          break;
         }
-        logger.warn(
-          { error: err.message, company: input.company },
-          "Gemini API request failed or timed out, applying heuristic classifier"
-        );
+      }
+
+      if (!is404) {
         break;
       }
     }

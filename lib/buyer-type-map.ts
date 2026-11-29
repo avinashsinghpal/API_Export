@@ -10,7 +10,7 @@ export interface BuyerTypeConfig {
 
 export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
   "Importers": {
-    categories: ["commercial.wholesale"],
+    categories: ["commercial"],
     nameKeywords: ["import", "wholesale", "trading", "distribut"],
     overtureTaxonomies: ["importer", "import_export_service", "wholesaler"],
     overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
@@ -18,7 +18,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     apolloTitles: ["Import Manager", "Importer", "Director of Imports", "Purchasing Director", "Procurement Manager"],
   },
   "Wholesalers": {
-    categories: ["commercial.wholesale"],
+    categories: ["commercial"],
     nameKeywords: ["wholesale", "import", "trading"],
     overtureTaxonomies: ["wholesaler", "furniture_wholesaler", "supplier_or_distributor"],
     overtureBasicCategories: ["wholesaler", "supplier_or_distributor"],
@@ -42,7 +42,7 @@ export const DEFAULT_BUYER_TYPE_MAP: Record<string, BuyerTypeConfig> = {
     apolloTitles: ["Spa Director", "Wellness Director", "Studio Owner", "Holistic Practitioner", "Buyer"],
   },
   "Distributors": {
-    categories: ["commercial.wholesale"],
+    categories: ["commercial"],
     nameKeywords: ["distribut", "trading", "supply"],
     overtureTaxonomies: ["supplier_or_distributor", "wholesaler", "import_export_service"],
     overtureBasicCategories: ["supplier_or_distributor", "wholesaler"],
