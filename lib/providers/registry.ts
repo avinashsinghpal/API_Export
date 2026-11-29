@@ -1,7 +1,7 @@
 import { DiscoveryProvider } from "./types";
 import { GooglePlacesProvider } from "./google-places";
 import { GeoapifyProvider } from "./geoapify";
-import { ApolloProvider, isApolloPlanInaccessible } from "./apollo";
+import { ApolloProvider, isApolloPlanBlocked } from "./apollo";
 import { OvertureProvider } from "./overture";
 import { prisma } from "../db";
 
@@ -54,7 +54,7 @@ export async function getConfiguredProviders(): Promise<DiscoveryProvider[]> {
   const overtureConfigured = await isProviderConfigured("overture");
   const geoapifyConfigured = await isProviderConfigured("geoapify");
   const googleConfigured = await isProviderConfigured("google_places");
-  const apolloConfigured = await isProviderConfigured("apollo");
+  const apolloConfigured = (await isProviderConfigured("apollo")) && !isApolloPlanBlocked();
 
   const configured: DiscoveryProvider[] = [];
 
@@ -91,7 +91,7 @@ export async function getProviderStatus(): Promise<
     isProviderConfigured("apollo"),
   ]);
 
-  const apolloNeedsPaidPlan = isApolloPlanInaccessible();
+  const blocked = isApolloPlanBlocked();
 
   return [
     {
@@ -118,11 +118,11 @@ export async function getProviderStatus(): Promise<
     {
       id: "apollo",
       name: "Apollo.io B2B Intelligence",
-      configured: apolloConfigured,
+      configured: blocked ? false : apolloConfigured,
       free: false,
-      badge: apolloNeedsPaidPlan ? "Needs paid plan" : undefined,
-      note: apolloNeedsPaidPlan
-        ? "Needs paid plan"
+      badge: blocked ? "Needs a paid Apollo plan" : undefined,
+      note: blocked
+        ? "Needs a paid Apollo plan"
         : apolloConfigured
           ? "Ready (Uses credits for email reveal)"
           : "Add APOLLO_API_KEY in .env.local",

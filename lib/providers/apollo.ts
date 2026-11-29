@@ -3,14 +3,14 @@ import { RawLead, DiscoverySearchInput } from "../validations";
 import { logger } from "../logger";
 import { getApolloTitlesForBuyerTypes, getBuyerTypeConfig } from "../buyer-type-map";
 
-let apolloPlanInaccessible = false;
+let apolloPlanBlocked = false;
 
-export function isApolloPlanInaccessible(): boolean {
-  return apolloPlanInaccessible;
+export function isApolloPlanBlocked(): boolean {
+  return apolloPlanBlocked;
 }
 
-export function resetApolloPlanInaccessible(): void {
-  apolloPlanInaccessible = false;
+export function resetApolloPlanBlocked(): void {
+  apolloPlanBlocked = false;
 }
 
 /**
@@ -39,8 +39,10 @@ export class ApolloProvider implements DiscoveryProvider {
       }
 
       if (!res.ok) {
-        const bodyText = await res.clone().text().catch(() => "");
-        logger.error({ status: res.status, body: bodyText }, "Apollo.io API returned non-2xx status");
+        if (res.status !== 403) {
+          const bodyText = await res.clone().text().catch(() => "");
+          logger.error({ status: res.status, body: bodyText }, "Apollo.io API returned non-2xx status");
+        }
       }
 
       return res;
@@ -50,8 +52,7 @@ export class ApolloProvider implements DiscoveryProvider {
   }
 
   public async *search(input: DiscoverySearchInput): AsyncIterable<RawLead> {
-    if (apolloPlanInaccessible) {
-      logger.info({ provider: this.id }, "Apollo provider skipped: account requires a paid plan");
+    if (apolloPlanBlocked) {
       return;
     }
 
@@ -129,10 +130,12 @@ export class ApolloProvider implements DiscoveryProvider {
         } catch {}
 
         if (res.status === 403 && (errorCode === "API_INACCESSIBLE" || bodyText.includes("API_INACCESSIBLE"))) {
-          apolloPlanInaccessible = true;
+          logger.warn({ status: res.status, error_code: errorCode || "API_INACCESSIBLE" }, "Apollo API error");
+          apolloPlanBlocked = true;
           throw new Error("Apollo API requires a paid Apollo plan");
         }
 
+        logger.error({ status: res.status, body: bodyText }, "Apollo.io API returned non-2xx status");
         throw new Error(errorMsg);
       }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { ApolloProvider, resetApolloPlanInaccessible, isApolloPlanInaccessible } from "@/lib/providers/apollo";
+import { ApolloProvider, resetApolloPlanBlocked, isApolloPlanBlocked } from "@/lib/providers/apollo";
 import { apolloBulkMatch } from "@/lib/providers/apollo-enrich";
 import { checkApolloBudget, incrementApolloUsage, getApolloBudgetStatus } from "@/lib/apollo-quota";
 import { isProviderConfigured, getConfiguredProviders, getProviderStatus } from "@/lib/providers/registry";
@@ -9,7 +9,7 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    resetApolloPlanInaccessible();
+    resetApolloPlanBlocked();
     process.env = { ...originalEnv };
   });
 
@@ -198,7 +198,7 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
     });
 
     it("handles 403 API_INACCESSIBLE: throws 'Apollo API requires a paid Apollo plan', sets flag, skips subsequent searches, and updates getProviderStatus() badge", async () => {
-      resetApolloPlanInaccessible();
+      resetApolloPlanBlocked();
       process.env.APOLLO_API_KEY = "test_apollo_key_123456";
 
       const mock403 = {
@@ -224,7 +224,7 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
         })) {}
       }).rejects.toThrow("Apollo API requires a paid Apollo plan");
 
-      expect(isApolloPlanInaccessible()).toBe(true);
+      expect(isApolloPlanBlocked()).toBe(true);
 
       // Verify subsequent searches skip Apollo immediately without hitting fetch
       fetchSpy.mockClear();
@@ -241,11 +241,16 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
       expect(results).toHaveLength(0);
       expect(fetchSpy).not.toHaveBeenCalled();
 
-      // Verify getProviderStatus() shows "Needs paid plan" on the Apollo badge
+      // Verify getProviderStatus() reports Apollo as configured: false with note "Needs a paid Apollo plan"
       const statuses = await getProviderStatus();
       const apolloStatus = statuses.find((s) => s.id === "apollo");
-      expect(apolloStatus?.badge).toBe("Needs paid plan");
-      expect(apolloStatus?.note).toBe("Needs paid plan");
+      expect(apolloStatus?.configured).toBe(false);
+      expect(apolloStatus?.note).toBe("Needs a paid Apollo plan");
+      expect(apolloStatus?.badge).toBe("Needs a paid Apollo plan");
+
+      // Verify getConfiguredProviders() skips Apollo while blocked
+      const configured = await getConfiguredProviders();
+      expect(configured.some((p) => p.id === "apollo")).toBe(false);
     });
   });
 

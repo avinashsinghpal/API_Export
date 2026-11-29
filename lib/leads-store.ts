@@ -1,6 +1,7 @@
 import { normalizeDomain, normalizeEmail, normalizePhone, normalizeCompanyName } from "./normalizer";
 import { isFuzzyDuplicate } from "./dedupe";
 import { prisma } from "./db";
+import { logger } from "./logger";
 
 export interface StoredLead {
   id: string;
@@ -504,7 +505,7 @@ class LeadsDataStore {
   }
 
   public async createDiscoveryRun(workspaceId: string, run: Partial<StoredDiscoveryRun>): Promise<StoredDiscoveryRun> {
-    const id = run.id || `RUN-${1050 + this.runs.size}`;
+    const id = run.id || `RUN-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newRun: StoredDiscoveryRun = {
       id,
       workspaceId,
@@ -564,7 +565,9 @@ class LeadsDataStore {
             startedAt: new Date(newRun.startedAt || Date.now()),
           },
         });
-      } catch {}
+      } catch (err) {
+        logger.error({ err }, "Failed to persist discovery run");
+      }
     }
 
     return newRun;
@@ -584,8 +587,8 @@ class LeadsDataStore {
           message,
         },
       });
-    } catch {
-      // Fallback
+    } catch (err) {
+      logger.debug({ err }, "Failed to add run log");
     }
   }
 

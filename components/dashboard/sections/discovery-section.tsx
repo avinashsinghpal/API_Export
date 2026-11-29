@@ -521,8 +521,8 @@ export function DiscoverySection() {
                         />
                         <span className="text-xs font-bold text-foreground">Apollo.io</span>
                       </div>
-                      {budgetStatus.apollo?.badge === "Needs paid plan" ? (
-                        <Badge variant="destructive" className="text-[10px]">Needs paid plan</Badge>
+                      {budgetStatus.apollo?.needsPaidPlan || budgetStatus.apollo?.badge?.includes("paid") ? (
+                        <Badge variant="destructive" className="text-[10px]">Needs a paid Apollo plan</Badge>
                       ) : (
                         <Badge variant="accent" className="text-[10px]">0 Credits</Badge>
                       )}
@@ -530,9 +530,9 @@ export function DiscoverySection() {
                     <p className="text-[10px] text-muted-foreground pl-6">
                       B2B Verified People • Search is free
                     </p>
-                    {budgetStatus.apollo?.badge === "Needs paid plan" ? (
+                    {budgetStatus.apollo?.needsPaidPlan || budgetStatus.apollo?.badge?.includes("paid") ? (
                       <p className="text-[10px] text-destructive mt-1 pl-6 font-mono">
-                        Requires a paid Apollo plan
+                        Needs a paid Apollo plan
                       </p>
                     ) : budgetStatus.apollo?.configured ? (
                       <p className="text-[10px] text-accent mt-1 pl-6 font-mono">
