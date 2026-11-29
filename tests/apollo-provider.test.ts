@@ -195,6 +195,28 @@ describe("Apollo.io Provider & Enrichment Integration (Task 8)", () => {
       expect(results).toHaveLength(1);
       expect(results[0].company).toBe("Retried Wellness Co");
     });
+
+    it("surfaces non-2xx errors like 403 plan restriction", async () => {
+      process.env.APOLLO_API_KEY = "test_apollo_key_123456";
+
+      vi.spyOn(global, "fetch").mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        text: async () => JSON.stringify({ error: "The api/v1/mixed_people/api_search API is not included in your Free plan" }),
+        clone: () => ({ text: async () => JSON.stringify({ error: "The api/v1/mixed_people/api_search API is not included in your Free plan" }) }),
+      } as any);
+
+      const provider = new ApolloProvider();
+      await expect(async () => {
+        for await (const _ of provider.search({
+          product: "Singing Bowls",
+          country: "United States",
+          buyerTypes: ["Wholesalers"],
+          providers: ["apollo"],
+          resultCap: 5,
+        })) {}
+      }).rejects.toThrow("The api/v1/mixed_people/api_search API is not included in your Free plan");
+    });
   });
 
   describe("2. Apollo Bulk Match Enrichment (people/bulk_match)", () => {

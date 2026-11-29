@@ -503,7 +503,7 @@ class LeadsDataStore {
       .sort((a, b) => (b.date > a.date ? 1 : -1));
   }
 
-  public createDiscoveryRun(workspaceId: string, run: Partial<StoredDiscoveryRun>): StoredDiscoveryRun {
+  public async createDiscoveryRun(workspaceId: string, run: Partial<StoredDiscoveryRun>): Promise<StoredDiscoveryRun> {
     const id = run.id || `RUN-${1050 + this.runs.size}`;
     const newRun: StoredDiscoveryRun = {
       id,
@@ -530,39 +530,41 @@ class LeadsDataStore {
 
     // Save to SQLite
     if (process.env.DATABASE_URL) {
-      prisma.discoveryRun.upsert({
-        where: { id },
-        update: {
-          status: newRun.status.toUpperCase(),
-          foundCount: newRun.leadsFound,
-          duplicatesCount: newRun.duplicatesBlocked,
-          params: JSON.stringify({
-            product: newRun.product,
-            category: newRun.category,
-            country: newRun.country,
-            state: newRun.state,
-            city: newRun.city,
-            sources: newRun.sources,
-            funnel: newRun.funnel,
-          }),
-        },
-        create: {
-          id,
-          params: JSON.stringify({
-            product: newRun.product,
-            category: newRun.category,
-            country: newRun.country,
-            state: newRun.state,
-            city: newRun.city,
-            sources: newRun.sources,
-            funnel: newRun.funnel,
-          }),
-          status: newRun.status.toUpperCase(),
-          foundCount: newRun.leadsFound,
-          duplicatesCount: newRun.duplicatesBlocked,
-          startedAt: new Date(newRun.startedAt || Date.now()),
-        },
-      }).catch(() => {});
+      try {
+        await prisma.discoveryRun.upsert({
+          where: { id },
+          update: {
+            status: newRun.status.toUpperCase(),
+            foundCount: newRun.leadsFound,
+            duplicatesCount: newRun.duplicatesBlocked,
+            params: JSON.stringify({
+              product: newRun.product,
+              category: newRun.category,
+              country: newRun.country,
+              state: newRun.state,
+              city: newRun.city,
+              sources: newRun.sources,
+              funnel: newRun.funnel,
+            }),
+          },
+          create: {
+            id,
+            params: JSON.stringify({
+              product: newRun.product,
+              category: newRun.category,
+              country: newRun.country,
+              state: newRun.state,
+              city: newRun.city,
+              sources: newRun.sources,
+              funnel: newRun.funnel,
+            }),
+            status: newRun.status.toUpperCase(),
+            foundCount: newRun.leadsFound,
+            duplicatesCount: newRun.duplicatesBlocked,
+            startedAt: new Date(newRun.startedAt || Date.now()),
+          },
+        });
+      } catch {}
     }
 
     return newRun;

@@ -98,7 +98,7 @@ export async function executeDiscoveryRun(
   }
 
   const runId = `RUN-${Date.now().toString().slice(-4)}`;
-  const run = leadsStore.createDiscoveryRun(workspaceId, {
+  const run = await leadsStore.createDiscoveryRun(workspaceId, {
     id: runId,
     product: input.product,
     category: input.category,

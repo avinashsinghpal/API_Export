@@ -102,8 +102,15 @@ export class ApolloProvider implements DiscoveryProvider {
       }
 
       if (!res.ok) {
-        // Already logged in fetchWithRetry
-        return;
+        const bodyText = await res.text().catch(() => "");
+        let errorMsg = `Apollo.io API error (HTTP ${res.status})`;
+        try {
+          const parsed = JSON.parse(bodyText);
+          if (parsed.error) {
+            errorMsg = `Apollo.io: ${parsed.error}`;
+          }
+        } catch {}
+        throw new Error(errorMsg);
       }
 
       const data = await res.json().catch(() => ({}));
