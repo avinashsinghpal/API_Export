@@ -125,6 +125,7 @@ To guarantee you stay within Google Cloud's free tier credits:
 3. Paste the key into `.env.local`:
    ```bash
    GEMINI_API_KEY="AIzaSyYourGeminiApiKeyHere"
+   GEMINI_MODEL="gemini-3.5-flash" # Optional: primary model (defaults to gemini-3.5-flash; fallbacks: gemini-3.1-flash-lite, gemini-flash-latest)
    ```
 
 ---
