@@ -34,17 +34,27 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   useLeadsQuery,
+  useUpdateLeadMutation,
   useSettingsQuery,
   useCreateCampaignMutation,
   useCampaignSummaryQuery,
   useGmailStatusQuery,
   useDisconnectGmailMutation,
 } from "@/lib/hooks/use-export-leads";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { calculateSpamRisk } from "@/lib/email-helpers";
 import { toast } from "sonner";
 
 export function OutreachSection() {
-  const { data: leadsData } = useLeadsQuery({ limit: 200 });
+  const { data: leadsData } = useLeadsQuery({ limit: 10000 });
+  const updateLeadMutation = useUpdateLeadMutation();
   const { data: settings } = useSettingsQuery();
   const { data: campaignSummary, refetch: refetchCampaignSummary } = useCampaignSummaryQuery();
   const { data: gmailStatus, refetch: refetchGmailStatus } = useGmailStatusQuery();
@@ -52,6 +62,9 @@ export function OutreachSection() {
   const createCampaignMutation = useCreateCampaignMutation();
 
   const leads = leadsData?.leads || [];
+  const products = leadsData?.products || [];
+  const [selectedProduct, setSelectedProduct] = React.useState<string>("all");
+  const [recipientTab, setRecipientTab] = React.useState<"qualified" | "excluded">("qualified");
 
   // Composer state
   const [subject, setSubject] = React.useState(
@@ -94,17 +107,35 @@ export function OutreachSection() {
     return () => window.removeEventListener("message", handleMessage);
   }, [refetchGmailStatus]);
 
+  const productFilteredLeads = React.useMemo(() => {
+    if (selectedProduct === "all") return leads;
+    const target = selectedProduct.toLowerCase().trim();
+    return leads.filter((l) => (l.product || "Singing Bowls").toLowerCase() === target);
+  }, [leads, selectedProduct]);
+
   // Eligible recipients
   const eligibleRecipients = React.useMemo(() => {
-    return leads.filter((l) => {
+    return productFilteredLeads.filter((l) => {
+      if (!l.email || !l.email.trim()) return false;
       if (l.emailValid !== true) return false;
       if (l.aiClass !== "b2b") return false;
       if (safeguards.skipAlreadyContacted && l.emailStatus !== "not_sent") return false;
       return true;
     });
-  }, [leads, safeguards.skipAlreadyContacted]);
+  }, [productFilteredLeads, safeguards.skipAlreadyContacted]);
 
-  const sampleLead = eligibleRecipients[0] || leads[0];
+  // Valid-email leads that are currently excluded from default B2B outreach
+  const excludedValidEmailLeads = React.useMemo(() => {
+    return productFilteredLeads.filter((l) => {
+      if (!l.email || !l.email.trim()) return false;
+      if (l.emailValid !== true) return false;
+      const isB2B = l.aiClass === "b2b";
+      const isNotSent = !safeguards.skipAlreadyContacted || l.emailStatus === "not_sent";
+      return !(isB2B && isNotSent);
+    });
+  }, [productFilteredLeads, safeguards.skipAlreadyContacted]);
+
+  const sampleLead = eligibleRecipients[0] || productFilteredLeads.find((l) => l.emailValid === true) || leads[0];
 
   const previewSubject = React.useMemo(() => {
     if (!sampleLead) return subject;
@@ -112,7 +143,7 @@ export function OutreachSection() {
       .replace(/{{company_name}}/g, sampleLead.company)
       .replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, sampleLead.contactName ? `Dear ${sampleLead.contactName},` : "Hello,")
       .replace(/{{contact_name}}/g, sampleLead.contactName || "Hello,")
-      .replace(/{{product}}/g, "Singing Bowls")
+      .replace(/{{product}}/g, sampleLead.product || "Singing Bowls")
       .replace(/{{country}}/g, sampleLead.country)
       .replace(/{{state}}/g, sampleLead.state || "US");
   }, [subject, sampleLead]);
@@ -123,7 +154,7 @@ export function OutreachSection() {
       .replace(/{{company_name}}/g, sampleLead.company)
       .replace(/(?:Dear|Hi|Hello)\s+{{contact_name}},?/gi, sampleLead.contactName ? `Dear ${sampleLead.contactName},` : "Hello,")
       .replace(/{{contact_name}}/g, sampleLead.contactName || "Hello,")
-      .replace(/{{product}}/g, "Singing Bowls")
+      .replace(/{{product}}/g, sampleLead.product || "Singing Bowls")
       .replace(/{{country}}/g, sampleLead.country)
       .replace(/{{state}}/g, sampleLead.state || "US");
   }, [body, sampleLead]);
@@ -289,13 +320,18 @@ export function OutreachSection() {
     setIsSending(true);
 
     try {
+      const targetProduct =
+        selectedProduct !== "all"
+          ? selectedProduct
+          : eligibleRecipients[0]?.product || "Singing Bowls";
       const res = await createCampaignMutation.mutateAsync({
-        name: `US Wholesale Outreach - ${new Date().toLocaleDateString()}`,
-        product: "Singing Bowls",
+        name: `${targetProduct} Outreach - ${new Date().toLocaleDateString()}`,
+        product: targetProduct,
         country: "United States",
         subject,
         bodyTemplate: body,
         attachmentId: attachment?.id,
+        leadIds: selectedProduct !== "all" ? eligibleRecipients.map((l) => l.id) : undefined,
         sendConfig: safeguards,
       });
 
@@ -511,13 +547,155 @@ export function OutreachSection() {
             <div className="text-xl font-bold font-mono text-accent">
               {eligibleRecipients.length} Buyers
             </div>
-            <p className="text-[11px] text-muted-foreground">Valid MX + Verified B2B + Uncontacted</p>
+            <p className="text-[11px] text-muted-foreground">
+              Valid Email + B2B Verified + Uncontacted
+              {excludedValidEmailLeads.length > 0 && ` • ${excludedValidEmailLeads.length} valid-email excluded`}
+            </p>
           </div>
           <div className="w-9 h-9 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
             <Send className="w-4 h-4" />
           </div>
         </Card>
       </div>
+
+      {/* Recipient Queue & Valid-Email Visibility Card */}
+      <Card className="p-0 overflow-hidden">
+        <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Outreach Recipients Queue</h3>
+            <p className="text-xs text-muted-foreground">
+              Leads must have a Verified Valid email and B2B classification to be queued automatically.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {products.length > 0 && (
+              <Select value={selectedProduct} onValueChange={setSelectedProduct}>
+                <SelectTrigger className="h-8 text-xs w-48">
+                  <SelectValue placeholder="All Products" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Products</SelectItem>
+                  {products.map((p) => (
+                    <SelectItem key={p.product} value={p.product}>
+                      {p.product} ({p.count})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
+            <div className="flex items-center rounded-lg bg-secondary/50 p-0.5 border border-border">
+              <button
+                type="button"
+                onClick={() => setRecipientTab("qualified")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  recipientTab === "qualified"
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Qualified ({eligibleRecipients.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecipientTab("excluded")}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  recipientTab === "excluded"
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Excluded Valid Emails ({excludedValidEmailLeads.length})
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto max-h-72 overflow-y-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-secondary/50 border-b border-border sticky top-0">
+                <th className="py-2.5 px-4 font-semibold uppercase tracking-wider text-muted-foreground">Company</th>
+                <th className="py-2.5 px-4 font-semibold uppercase tracking-wider text-muted-foreground">Valid Email</th>
+                <th className="py-2.5 px-4 font-semibold uppercase tracking-wider text-muted-foreground">Product</th>
+                <th className="py-2.5 px-4 font-semibold uppercase tracking-wider text-muted-foreground">AI Class</th>
+                <th className="py-2.5 px-4 font-semibold uppercase tracking-wider text-muted-foreground">Status</th>
+                {recipientTab === "excluded" && (
+                  <th className="py-2.5 px-4 text-right font-semibold uppercase tracking-wider text-muted-foreground">Action</th>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {(recipientTab === "qualified" ? eligibleRecipients : excludedValidEmailLeads).length === 0 ? (
+                <tr>
+                  <td colSpan={recipientTab === "excluded" ? 6 : 5} className="py-6 px-4 text-center text-muted-foreground">
+                    {recipientTab === "qualified"
+                      ? "No qualified B2B leads with valid uncontacted emails yet. Check 'Excluded Valid Emails' to approve unclassified leads."
+                      : "All valid-email leads are qualified for outreach."}
+                  </td>
+                </tr>
+              ) : (
+                (recipientTab === "qualified" ? eligibleRecipients : excludedValidEmailLeads).map((lead) => {
+                  const reasonLabel =
+                    lead.aiClass === null
+                      ? "Unclassified (Needs B2B approval)"
+                      : lead.aiClass === "consumer"
+                      ? "Filtered as Consumer"
+                      : lead.emailStatus !== "not_sent"
+                      ? `Status: ${lead.emailStatus}`
+                      : "Ready";
+
+                  return (
+                    <tr key={lead.id} className="hover:bg-secondary/30 transition-colors">
+                      <td className="py-2.5 px-4">
+                        <p className="font-medium text-foreground">{lead.company}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {[lead.city, lead.state].filter(Boolean).join(", ") || lead.country}
+                        </p>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-accent">{lead.email}</td>
+                      <td className="py-2.5 px-4 text-muted-foreground">{lead.product || "Singing Bowls"}</td>
+                      <td className="py-2.5 px-4">
+                        {lead.aiClass === "b2b" ? (
+                          <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30">B2B Buyer</Badge>
+                        ) : lead.aiClass === "consumer" ? (
+                          <Badge className="bg-amber-500/15 text-amber-400 border-amber-500/30">Consumer</Badge>
+                        ) : (
+                          <Badge variant="outline">Unclassified</Badge>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-muted-foreground">{reasonLabel}</td>
+                      {recipientTab === "excluded" && (
+                        <td className="py-2.5 px-4 text-right">
+                          {lead.aiClass !== "b2b" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              onClick={() => {
+                                updateLeadMutation.mutate({
+                                  id: lead.id,
+                                  aiClass: "b2b",
+                                  aiConfidence: 1.0,
+                                  aiReasoning: "Manually approved as B2B buyer from Outreach section.",
+                                });
+                                toast.success(`Marked ${lead.company} as B2B Buyer`);
+                              }}
+                            >
+                              Approve as B2B
+                            </Button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       {/* Main Composer & Live Merge Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

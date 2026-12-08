@@ -104,6 +104,10 @@ describe("Task 1: Overture Maps Provider & Query Builder", () => {
       expect(query.sql).toContain("basic_category IN (?)");
       expect(query.sql).toContain("regexp_matches(names.primary, ?)");
       expect(query.sql).toContain("LIMIT ?");
+      // Push LIMIT into inner scan before ordering so S3 Parquet reads terminate early
+      expect(query.sql).toContain("SELECT * FROM (");
+      expect(query.sql).toContain(") AS overture_candidates\nORDER BY (website IS NOT NULL) DESC, confidence DESC");
+      expect(query.sql).not.toContain("hive_partitioning=1");
 
       // Verify binds array has every single bound parameter in order
       expect(query.binds[0]).toBe("2026-11-18.0");
@@ -301,6 +305,29 @@ describe("Task 1: Overture Maps Provider & Query Builder", () => {
           // iterate
         }
       }).rejects.toThrow(/Overture search timed out/);
+    });
+
+    it("throws accurate Application Control error without misleading write-permission message", async () => {
+      setMockQueryExecutor(async () => {
+        throw new Error(
+          'Overture DuckDB query failed: IO Error: Extension "C:\\repo\\data\\duckdb_extensions\\v2.0.0\\windows_amd64\\httpfs.duckdb_extension" could not be loaded: An Application Control policy has blocked this file.'
+        );
+      });
+
+      const provider = new OvertureProvider();
+      await expect(async () => {
+        for await (const _ of provider.search({
+          product: "Singing Bowls",
+          city: "Seattle",
+          state: "Washington",
+          country: "United States",
+          buyerTypes: ["Wholesalers"],
+          providers: ["overture"],
+          resultCap: 10,
+        })) {
+          // iterate
+        }
+      }).rejects.toThrow(/Windows Application Control policy/);
     });
   });
 });

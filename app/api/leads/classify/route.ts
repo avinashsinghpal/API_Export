@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     const leadIds: string[] | undefined = body.leadIds;
     const threshold: number = body.threshold ?? 0.75;
 
-    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 500 });
+    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 10000 });
     const targetLeads = leadIds && leadIds.length > 0
       ? leads.filter((l) => leadIds.includes(l.id))
       : leads.filter((l) => l.aiClass === null);

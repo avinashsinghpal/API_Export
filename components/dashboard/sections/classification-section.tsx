@@ -23,7 +23,7 @@ import { useLeadsQuery, useClassifyLeadsMutation, useUpdateLeadMutation } from "
 import { toast } from "sonner";
 
 export function ClassificationSection() {
-  const { data, isLoading } = useLeadsQuery({ limit: 100 });
+  const { data, isLoading } = useLeadsQuery({ limit: 10000 });
   const classifyMutation = useClassifyLeadsMutation();
   const updateLeadMutation = useUpdateLeadMutation();
 

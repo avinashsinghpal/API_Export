@@ -9,10 +9,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const leadIds: string[] | undefined = body.leadIds;
 
-    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 500 });
+    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 10000 });
     const targetLeads = leadIds && leadIds.length > 0
       ? leads.filter((l) => leadIds.includes(l.id))
-      : leads;
+      : leads.filter((l) => Boolean(l.email && l.email.trim()));
 
     let validCount = 0;
     let invalidCount = 0;

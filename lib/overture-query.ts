@@ -196,32 +196,32 @@ export function buildOvertureSql(filters: OvertureQueryFilters): {
   binds.push(limit);
 
   const sql = `
-SELECT 
-  id,
-  names.primary AS company,
-  websites[1] AS website,
-  phones[1] AS phone,
-  emails[1] AS email,
-  addresses[1].freeform AS address,
-  addresses[1].locality AS city,
-  addresses[1].region AS state,
-  addresses[1].postcode AS postcode,
-  addresses[1].country AS country,
-  bbox.xmin AS xmin,
-  bbox.ymin AS ymin,
-  confidence,
-  basic_category,
-  taxonomy.primary AS taxonomy_primary,
-  brand.names.primary AS brand_name,
-  operating_status
-FROM read_parquet(
-  's3://overturemaps-us-west-2/release/' || ? || '/theme=places/type=place/*',
-  filename=true, 
-  hive_partitioning=1
-)
-WHERE ${whereClauses.join("\n  AND ")}
-ORDER BY (websites[1] IS NOT NULL) DESC, confidence DESC
-LIMIT ?;
+SELECT * FROM (
+  SELECT 
+    id,
+    names.primary AS company,
+    websites[1] AS website,
+    phones[1] AS phone,
+    emails[1] AS email,
+    addresses[1].freeform AS address,
+    addresses[1].locality AS city,
+    addresses[1].region AS state,
+    addresses[1].postcode AS postcode,
+    addresses[1].country AS country,
+    bbox.xmin AS xmin,
+    bbox.ymin AS ymin,
+    confidence,
+    basic_category,
+    taxonomy.primary AS taxonomy_primary,
+    brand.names.primary AS brand_name,
+    operating_status
+  FROM read_parquet(
+    's3://overturemaps-us-west-2/release/' || ? || '/theme=places/type=place/*'
+  )
+  WHERE ${whereClauses.join("\n    AND ")}
+  LIMIT ?
+) AS overture_candidates
+ORDER BY (website IS NOT NULL) DESC, confidence DESC;
 `.trim();
 
   return { sql, binds };
@@ -234,6 +234,8 @@ export type QueryExecutor = (
 ) => Promise<OvertureRawRow[]>;
 
 let customExecutor: QueryExecutor | null = null;
+let persistentWorker: Worker | null = null;
+let workerQueue: Promise<void> = Promise.resolve();
 
 /**
  * Allows unit tests to mock DuckDB execution without network or native bindings.
@@ -242,77 +244,129 @@ export function setMockQueryExecutor(executor: QueryExecutor | null): void {
   customExecutor = executor;
 }
 
+function getEffectiveQueryTimeoutMs(explicitTimeout?: number): number {
+  if (typeof explicitTimeout === "number" && explicitTimeout > 0) {
+    return explicitTimeout;
+  }
+  const envVal = Number(process.env.OVERTURE_QUERY_TIMEOUT_MS);
+  if (Number.isFinite(envVal) && envVal >= 5000) {
+    return envVal;
+  }
+  return DEFAULT_QUERY_TIMEOUT_MS;
+}
+
+function resetPersistentWorker(): void {
+  if (persistentWorker) {
+    persistentWorker.terminate().catch(() => {});
+    persistentWorker = null;
+  }
+}
+
 /**
- * Runs DuckDB queries in a worker thread, never on the Next.js request thread.
+ * Runs DuckDB queries in a persistent worker thread (preserving S3 HTTP & Parquet
+ * metadata caches across cities), never on the Next.js request thread.
  * Enforces per-query timeout (default 120s) and memory/thread bounds.
  */
 export async function executeDuckDBQuery(
   sql: string,
   binds: any[],
-  timeoutMs = DEFAULT_QUERY_TIMEOUT_MS
+  timeoutMs?: number
 ): Promise<OvertureRawRow[]> {
+  const effectiveTimeout = getEffectiveQueryTimeoutMs(timeoutMs);
+
   if (customExecutor) {
-    return customExecutor(sql, binds, timeoutMs);
+    return customExecutor(sql, binds, effectiveTimeout);
   }
 
-  const workerPath = path.resolve(process.cwd(), "lib", "overture-worker.mjs");
-  const extDir = path.resolve(process.cwd(), "data", "duckdb_extensions");
+  const runTask = () =>
+    new Promise<OvertureRawRow[]>((resolve, reject) => {
+      const workerPath = path.resolve(process.cwd(), "lib", "overture-worker.mjs");
+      const extDir = path.resolve(process.cwd(), "data", "duckdb_extensions");
+      const queryId = `query-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  return new Promise((resolve, reject) => {
-    let timedOut = false;
-    let worker: Worker | null = null;
+      let settled = false;
+      let worker: Worker;
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      if (worker) {
-        worker.terminate().catch(() => {});
+      try {
+        if (!persistentWorker) {
+          persistentWorker = new Worker(workerPath);
+          persistentWorker.unref();
+        }
+        worker = persistentWorker;
+      } catch (err: any) {
+        reject(new Error(`Failed to spawn Overture DuckDB worker: ${err.message}`));
+        return;
       }
-      reject(
-        new Error(
-          `Overture DuckDB query timed out after ${Math.round(
-            timeoutMs / 1000
-          )}s. Try searching a smaller radius or more specific buyer type.`
-        )
-      );
-    }, timeoutMs);
 
-    try {
-      worker = new Worker(workerPath);
-
-      worker.on("message", (msg) => {
+      const cleanupListeners = () => {
         clearTimeout(timer);
-        if (worker) worker.terminate().catch(() => {});
+        worker.off("message", onMessage);
+        worker.off("error", onError);
+        worker.off("exit", onExit);
+      };
+
+      const onMessage = (msg: any) => {
+        if (msg?.id !== queryId || settled) return;
+        settled = true;
+        cleanupListeners();
         if (msg.success) {
           resolve(msg.rows || []);
         } else {
           reject(new Error(`Overture DuckDB query failed: ${msg.error}`));
         }
-      });
+      };
 
-      worker.on("error", (err) => {
-        clearTimeout(timer);
-        if (worker) worker.terminate().catch(() => {});
-        if (!timedOut) {
-          reject(new Error(`Overture worker thread error: ${err.message}`));
-        }
-      });
+      const onError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        resetPersistentWorker();
+        reject(new Error(`Overture worker thread error: ${err.message}`));
+      };
 
-      worker.on("exit", (code) => {
-        clearTimeout(timer);
-        if (!timedOut && code !== 0) {
+      const onExit = (code: number) => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        persistentWorker = null;
+        if (code !== 0) {
           reject(new Error(`Overture worker thread exited with code ${code}`));
+        } else {
+          reject(new Error("Overture worker thread exited unexpectedly"));
         }
-      });
+      };
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        resetPersistentWorker();
+        reject(
+          new Error(
+            `Overture DuckDB query timed out after ${Math.round(
+              effectiveTimeout / 1000
+            )}s. Try searching a smaller radius or more specific buyer type.`
+          )
+        );
+      }, effectiveTimeout);
+
+      worker.on("message", onMessage);
+      worker.on("error", onError);
+      worker.on("exit", onExit);
 
       worker.postMessage({
-        id: `query-${Date.now()}`,
+        id: queryId,
         sql,
         binds,
         extDir,
       });
-    } catch (err: any) {
-      clearTimeout(timer);
-      reject(new Error(`Failed to spawn Overture DuckDB worker: ${err.message}`));
-    }
-  });
+    });
+
+  // Serialize queries against the persistent worker so metadata caches are shared safely
+  const resultPromise = workerQueue.then(runTask, runTask);
+  workerQueue = resultPromise.then(
+    () => undefined,
+    () => undefined
+  );
+  return resultPromise;
 }

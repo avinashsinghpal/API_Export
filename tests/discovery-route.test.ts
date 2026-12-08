@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/discovery/runs/route";
 import { NextRequest } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { setMockQueryExecutor } from "@/lib/overture-query";
+import { setMockNominatimResolver } from "@/lib/nominatim";
 
 vi.mock("@/lib/auth", () => ({
   requireAuth: vi.fn().mockResolvedValue({ workspaceId: "ws-test", userId: "u-1" }),
@@ -17,6 +19,8 @@ describe("Discovery Run Route (Task 3)", () => {
 
   afterEach(() => {
     process.env = { ...originalEnv };
+    setMockQueryExecutor(null);
+    setMockNominatimResolver(null);
   });
 
   it("returns HTTP 400 when no provider is configured", async () => {
@@ -71,5 +75,39 @@ describe("Discovery Run Route (Task 3)", () => {
 
     // Fetch was only called once, then skipped for remaining cities
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips remaining cities for Overture when Windows Application Control blocks httpfs", async () => {
+    setMockNominatimResolver(async (q) => ({
+      lat: 34.05,
+      lon: -118.24,
+      display_name: q,
+    }));
+
+    const execSpy = vi.fn().mockRejectedValue(
+      new Error(
+        'Overture DuckDB query failed: IO Error: Extension "httpfs.duckdb_extension" could not be loaded: An Application Control policy has blocked this file.'
+      )
+    );
+    setMockQueryExecutor(execSpy);
+
+    const req = new NextRequest("http://localhost:3000/api/discovery/runs", {
+      method: "POST",
+      body: JSON.stringify({
+        product: "Singing Bowls",
+        providers: ["overture"],
+        cities: ["Los Angeles, California", "New York, New York", "Atlanta, Georgia"],
+        buyerTypes: ["Wholesalers"],
+        resultCap: 30,
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+
+    const data = await res.json();
+    expect(data.run).toBeDefined();
+    // Should stop calling Overture after the first Application Control failure
+    expect(execSpy).toHaveBeenCalledTimes(1);
   });
 });

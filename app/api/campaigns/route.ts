@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 1000 });
+    const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 10000 });
 
     // Strict eligibility checking
     let eligibleLeads = leads;

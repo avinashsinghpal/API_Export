@@ -227,6 +227,11 @@ export class OvertureProvider implements DiscoveryProvider {
           `Overture search timed out. S3 response was slow for radius ${radiusKm}km. Try reducing the radius to 15km or selecting fewer buyer types.`
         );
       }
+      if (msg.includes("Application Control") || msg.includes("policy has blocked")) {
+        throw new Error(
+          `DuckDB S3 extension (httpfs) was blocked by Windows Application Control policy. Allow ./data/duckdb_extensions/v2.0.0/windows_amd64/httpfs.duckdb_extension in Windows Security, or switch providers to Geoapify / Google Places.`
+        );
+      }
       if (msg.includes("httpfs") || msg.includes("Failed to create directory") || msg.includes("blocked")) {
         throw new Error(
           `DuckDB S3 extension loading error: ${msg}. Check project write permissions for ./data/duckdb_extensions.`

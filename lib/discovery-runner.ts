@@ -321,6 +321,10 @@ export async function executeDiscoveryRun(
           // Skip Apollo for any remaining cities in this run
           providersToRun = providersToRun.filter((p) => p.id !== "apollo");
         }
+        if (provider.id === "overture" && err.message?.includes("Application Control")) {
+          // Skip Overture for remaining cities in this run when blocked by OS policy
+          providersToRun = providersToRun.filter((p) => p.id !== "overture");
+        }
       }
     }
   }
