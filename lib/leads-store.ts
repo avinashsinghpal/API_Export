@@ -152,9 +152,14 @@ class LeadsDataStore {
   };
 
   private duplicatesBlockedCounter = 0;
+  private readyPromise: Promise<void>;
 
   constructor() {
-    this.syncFromPrisma();
+    this.readyPromise = this.syncFromPrisma();
+  }
+
+  public async ensureReady(): Promise<void> {
+    await this.readyPromise;
   }
 
   private async syncFromPrisma() {
@@ -730,9 +735,12 @@ class LeadsDataStore {
     this.runs.clear();
     this.activityLogs = [];
     this.duplicatesBlockedCounter = 0;
-    this.syncFromPrisma();
+    this.readyPromise = this.syncFromPrisma();
   }
 }
 
-// Singleton global instance
-export const leadsStore = new LeadsDataStore();
+// Singleton global instance (preserved across Next.js dev route bundles and HMR)
+const globalForLeadsStore = globalThis as unknown as { __exportLeadsStore?: LeadsDataStore };
+export const leadsStore =
+  globalForLeadsStore.__exportLeadsStore ??
+  (globalForLeadsStore.__exportLeadsStore = new LeadsDataStore());

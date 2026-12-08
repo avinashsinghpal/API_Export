@@ -8,6 +8,7 @@ import { classifyLeadWithGemini } from "@/lib/gemini";
 export async function GET(req: NextRequest) {
   try {
     const auth = await requireAuth(req);
+    await leadsStore.ensureReady();
     const { searchParams } = new URL(req.url);
 
     const search = searchParams.get("search") || undefined;
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const auth = await requireAuth(req);
+    await leadsStore.ensureReady();
     const body = await req.json();
     const { id, ...updates } = body;
 

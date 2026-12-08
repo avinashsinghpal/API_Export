@@ -12,6 +12,7 @@ import { validateSenderIdentity } from "@/lib/sender-guard";
 export async function GET(req: NextRequest) {
   try {
     const auth = await requireAuth(req);
+    await leadsStore.ensureReady();
     const campaigns = leadsStore.listCampaigns(auth.workspaceId);
     const budget = await getDailySendBudget(auth.workspaceId);
 
@@ -69,6 +70,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await leadsStore.ensureReady();
     const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 10000 });
 
     // Strict eligibility checking
@@ -113,9 +115,25 @@ export async function POST(req: NextRequest) {
     const targetList = eligibleLeads.slice(0, Math.min(eligibleLeads.length, budget.remainingToday));
 
     if (targetList.length === 0) {
+      const pool = input.leadIds?.length
+        ? leads.filter((l) => input.leadIds!.includes(l.id))
+        : leads;
+      const withEmail = pool.filter((l) => Boolean(l.email && l.email.trim())).length;
+      const validEmail = pool.filter((l) => Boolean(l.email && l.email.trim()) && l.emailValid === true).length;
+      const validB2B = pool.filter(
+        (l) => Boolean(l.email && l.email.trim()) && l.emailValid === true && l.aiClass === "b2b"
+      ).length;
+      const notSent = pool.filter(
+        (l) =>
+          Boolean(l.email && l.email.trim()) &&
+          l.emailValid === true &&
+          l.aiClass === "b2b" &&
+          (!input.sendConfig.skipAlreadyContacted || l.emailStatus === "not_sent")
+      ).length;
+
       return NextResponse.json(
         {
-          error: "No eligible leads available for outreach matching the safety criteria.",
+          error: `No eligible leads available for outreach matching the safety criteria (checked ${pool.length} leads: ${withEmail} with email, ${validEmail} valid email, ${validB2B} B2B classified, ${notSent} uncontacted, ${budget.remainingToday} daily budget left).`,
         },
         { status: 400 }
       );

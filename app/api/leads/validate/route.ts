@@ -9,6 +9,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const leadIds: string[] | undefined = body.leadIds;
 
+    await leadsStore.ensureReady();
     const { leads } = leadsStore.listLeads(auth.workspaceId, { limit: 10000 });
     const targetLeads = leadIds && leadIds.length > 0
       ? leads.filter((l) => leadIds.includes(l.id))
